@@ -64,7 +64,7 @@ export default function Feedback() {
       {message && (
         <div
           role={isError ? "alert" : "status"}
-          className={`fixed top-3 inset-x-3 z-[110] max-w-[26rem] mx-auto flex items-start gap-3 pl-4 pr-1 py-1 rounded-2xl shadow-lg text-white animate-in fade-in slide-in-from-top-4 ${
+          className={`fixed top-3 inset-x-3 z-[110] max-w-[26rem] mx-auto flex items-start gap-3 pl-4 pr-1 py-1 rounded-2xl shadow-pop text-white animate-in fade-in slide-in-from-top-4 ${
             isError ? "bg-red-700" : "bg-green-700"
           }`}
         >

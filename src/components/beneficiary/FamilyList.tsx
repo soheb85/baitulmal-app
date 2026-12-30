@@ -1,5 +1,7 @@
 import { ChevronRight, Phone } from "lucide-react";
 import { StatusBadge } from "@/components/beneficiary/FamilyDetails";
+import RationDots from "@/components/beneficiary/RationDots";
+import Avatar from "@/components/ui/Avatar";
 import Badge from "@/components/ui/Badge";
 import CopyButton from "@/components/ui/CopyButton";
 import { getRationLimit, needsReverification } from "@/lib/cycle";
@@ -22,7 +24,7 @@ export default function FamilyList({ families, onOpen, showIncome, busy }: Famil
     <ul
       aria-busy={busy}
       className={cn(
-        "space-y-3 lg:space-y-0 lg:rounded-2xl lg:border border-gray-200 dark:border-gray-800 lg:divide-y divide-gray-100 dark:divide-gray-800 lg:bg-white lg:dark:bg-gray-900 lg:overflow-hidden transition-opacity",
+        "space-y-3 lg:space-y-0 lg:surface lg:divide-y divide-gray-100 dark:divide-gray-800 lg:overflow-hidden transition-opacity",
         busy && "opacity-50"
       )}
     >
@@ -31,21 +33,24 @@ export default function FamilyList({ families, onOpen, showIncome, busy }: Famil
         return (
           <li
             key={family._id}
-            className="relative p-4 lg:px-5 lg:py-2 rounded-2xl lg:rounded-none border lg:border-0 border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800/50 lg:grid lg:grid-cols-[minmax(0,1.6fr)_11.5rem_8.5rem_minmax(0,1.2fr)_1.25rem] lg:items-center lg:gap-5"
+            className="max-lg:surface relative p-4 lg:px-5 lg:py-2.5 transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/50 lg:grid lg:grid-cols-[minmax(0,1.6fr)_11.5rem_8.5rem_minmax(0,1.2fr)_1.25rem] lg:items-center lg:gap-5"
           >
-            <div className="min-w-0 pr-6 lg:pr-0">
-              {/* The button's invisible "after" layer covers the row, so all of it can be tapped */}
-              <button
-                type="button"
-                onClick={() => onOpen(family)}
-                className="max-w-full text-left text-lg lg:text-base font-semibold leading-snug text-gray-900 dark:text-white break-words after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-green-600"
-              >
-                {family.fullName}
-              </button>
-              <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
-                {family.area || family.currentPincode}
-                {showIncome && `, income ${formatRupees(family.totalFamilyIncome)}`}
-              </p>
+            <div className="min-w-0 pr-6 lg:pr-0 flex items-center gap-3">
+              <Avatar name={family.fullName} blocked={family.status === "BLACKLISTED"} />
+              <div className="min-w-0">
+                {/* The button's invisible "after" layer covers the row, so all of it can be tapped */}
+                <button
+                  type="button"
+                  onClick={() => onOpen(family)}
+                  className="max-w-full text-left text-lg lg:text-base font-semibold leading-snug text-gray-900 dark:text-white break-words after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-green-600"
+                >
+                  {family.fullName}
+                </button>
+                <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
+                  {family.area || family.currentPincode}
+                  {showIncome && `, income ${formatRupees(family.totalFamilyIncome)}`}
+                </p>
+              </div>
             </div>
 
             {/* "relative" lifts these above the invisible layer */}
@@ -60,13 +65,11 @@ export default function FamilyList({ families, onOpen, showIncome, busy }: Famil
               </a>
             </div>
 
-            <div className="mt-2 lg:mt-0 flex flex-wrap gap-1.5">
+            <div className="mt-2 lg:mt-0 flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {family.status !== "ACTIVE" && <StatusBadge status={family.status} />}
               {hasLiveToken(family.todayStatus) && <Badge tone="purple">Token #{family.todayStatus?.tokenNumber}</Badge>}
               {family.distributedYears?.includes(year) && <Badge tone="green">Collected {year}</Badge>}
-              <Badge>
-                {taken} of {getRationLimit(family)} rations
-              </Badge>
+              <RationDots taken={taken} limit={getRationLimit(family)} />
               {needsReverification(family) && <Badge tone="amber">Re-verification due</Badge>}
               {family.isException && <Badge tone="blue">Exception</Badge>}
             </div>

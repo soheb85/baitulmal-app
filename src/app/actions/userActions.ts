@@ -18,18 +18,6 @@ export async function checkAvailability(type: "username" | "email", value: strin
   return { available: !exists };
 }
 
-export async function getPendingUsersCount() {
-  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, count: 0 };
-  await connectDB();
-  try {
-    const count = await User.countDocuments({ isApproved: false }); 
-    return { success: true, count };
-  } catch (error) {
-    console.error("Failed to get pending users count:", error);
-    return { success: false, count: 0 };
-  }
-}
-
 // Sign-up of a volunteer. A super admin must approve the account
 export async function registerUser(formData: any) {
   await connectDB();

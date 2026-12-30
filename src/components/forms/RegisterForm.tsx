@@ -408,7 +408,7 @@ export default function RegisterForm({ initialData, isEditMode = false, doneUrl 
               )}
               <ul className="space-y-3">
                 {familyMembers.map((member) => (
-                  <li key={member.id} className="flex items-center gap-2 p-4 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+                  <li key={member.id} className="surface flex items-center gap-2 p-4">
                     <div className="flex-1 min-w-0">
                       <p className="text-base font-semibold text-gray-900 dark:text-white break-words">{member.name}</p>
                       <p className="text-sm text-gray-500 dark:text-gray-400 break-words">

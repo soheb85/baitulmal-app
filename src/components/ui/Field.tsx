@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // text-base (16px) matters: iPhones zoom the whole page into inputs with smaller text
@@ -38,12 +39,15 @@ export function SelectField({ label, options, onChange, className, ...props }: S
   return (
     <div className="min-w-0">
       <Label id={id}>{label}</Label>
-      <select id={id} onChange={(e) => onChange(e.target.value)} className={cn(CONTROL, "h-13 pr-3", className)} {...props}>
-        {groups.map((group) => {
-          const items = options.filter((option) => option.group === group).map(renderOption);
-          return group ? <optgroup key={group} label={group}>{items}</optgroup> : items;
-        })}
-      </select>
+      <div className="relative">
+        <select id={id} onChange={(e) => onChange(e.target.value)} className={cn(CONTROL, "h-13 pr-10 appearance-none truncate", className)} {...props}>
+          {groups.map((group) => {
+            const items = options.filter((option) => option.group === group).map(renderOption);
+            return group ? <optgroup key={group} label={group}>{items}</optgroup> : items;
+          })}
+        </select>
+        <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
+      </div>
     </div>
   );
 }

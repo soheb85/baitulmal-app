@@ -154,7 +154,7 @@ export default function ReportsPage() {
                   Save PDF ({selected.size})
                 </Button>
               </div>
-              <div className="overflow-x-auto rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+              <div className="surface overflow-x-auto">
                 <table className="w-full text-left text-gray-900 dark:text-white tabular-nums">
                   <thead className="text-sm text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-800">
                     <tr>

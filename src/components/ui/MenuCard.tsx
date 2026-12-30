@@ -28,7 +28,7 @@ export default function MenuCard({ icon: Icon, title, description, tone, onClick
     <button
       onClick={onClick}
       className={cn(
-        "relative w-full p-4 text-left bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-xs active:scale-[0.98] transition",
+        "surface surface-hover relative w-full p-4 text-left",
         isRow ? "flex items-center gap-4" : "flex flex-col gap-3"
       )}
     >

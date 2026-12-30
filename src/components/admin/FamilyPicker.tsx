@@ -64,7 +64,7 @@ export default function FamilyPicker({ family, onPick }: { family: any; onPick: 
                 <button
                   type="button"
                   onClick={() => onPick(item)}
-                  className="w-full p-4 flex items-center gap-3 text-left bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl hover:border-green-600 transition"
+                  className="surface surface-hover w-full p-4 flex items-center gap-3 text-left"
                 >
                   <Identity family={item} />
                   <StatusBadge status={item.status || "ACTIVE"} />

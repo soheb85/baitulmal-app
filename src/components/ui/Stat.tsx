@@ -11,12 +11,12 @@ export default function Stat({ label, value, tone, active, onClick }: StatProps)
     <Tag
       {...(onClick && { type: "button" as const, onClick, "aria-pressed": Boolean(active) })}
       className={cn(
-        "min-w-0 p-4 text-left bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl transition",
-        onClick && "hover:border-green-600",
-        active && "border-green-600 dark:border-green-600 ring-2 ring-green-600/20"
+        "surface min-w-0 p-4 text-left",
+        onClick && "surface-hover",
+        active && "border-green-600 dark:border-green-500 bg-green-50 dark:bg-green-950"
       )}
     >
-      <p className="text-2xl font-bold text-gray-900 dark:text-white truncate tabular-nums">{value}</p>
+      <p className="text-3xl font-semibold leading-tight tracking-tight text-gray-900 dark:text-white truncate">{value}</p>
       <p className="mt-0.5 flex items-center gap-2 text-sm leading-tight text-gray-500 dark:text-gray-400">
         {tone && <span className={cn("w-2 h-2 shrink-0 rounded-full", DOTS[tone])} />}
         {label}

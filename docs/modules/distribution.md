@@ -30,7 +30,7 @@ Otherwise it increments the day's counter and saves `todayStatus` with the token
 
 ## Station 2: live queue
 
-`getLiveQueue` returns today's `CHECKED_IN` families in token order and refreshes every 10 seconds, 24 per page. Search by exact token number, name, or 4 or more digits of the mobile. The oldest token is marked "Next". "Mark Given", after a confirm box, calls `markDistributed`: adds to `distributionHistory` and `distributedYears`, sets the status to `COLLECTED`, and reduces stock by 1 (never below 0). It is one database step, and is refused if the family is not in the queue or already has this year.
+`getLiveQueue` returns today's `CHECKED_IN` families in token order and refreshes every 10 seconds, 24 per page. Search by exact token number, name, or 4 or more digits of the mobile. The oldest token is shown large on top as "Next token" (`components/distribution/QueueCard.tsx`). "Mark Given", after a confirm box, calls `markDistributed`: adds to `distributionHistory` and `distributedYears`, sets the status to `COLLECTED`, and reduces stock by 1 (never below 0). It is one database step, and is refused if the family is not in the queue or already has this year.
 
 ## Fixing queue problems
 

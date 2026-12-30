@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Search, Trash2, UserCheck, Users } from "lucide-react";
 import { deleteUser, getAllUsers, updateUserAdmin } from "@/app/actions/userActions";
+import Avatar from "@/components/ui/Avatar";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
@@ -127,10 +128,15 @@ export default function UserManagementPage() {
 
         <ul className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
           {visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((user) => (
-            <li key={user._id} className="flex flex-col p-4 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-              <h2 className="text-lg font-semibold leading-snug text-gray-900 dark:text-white break-words">{user.name}</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400 break-all">{user.username}</p>
-              <p className="text-sm text-gray-500 dark:text-gray-400 break-all">{user.email}</p>
+            <li key={user._id} className="surface flex flex-col p-4">
+              <div className="flex items-start gap-3">
+                <Avatar name={user.name} />
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold leading-snug text-gray-900 dark:text-white break-words">{user.name}</h2>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 break-all">{user.username}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 break-all">{user.email}</p>
+                </div>
+              </div>
               <div className="my-3 flex flex-wrap gap-1.5">
                 <Badge tone={user.isApproved ? "green" : "amber"}>{user.isApproved ? "Active" : "Pending"}</Badge>
                 <Badge tone={user.role === "ADMIN" ? "purple" : "gray"}>{user.role === "ADMIN" ? "Admin" : "Volunteer"}</Badge>

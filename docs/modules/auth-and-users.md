@@ -15,7 +15,7 @@ Actions: `authActions.ts`, `userActions.ts`. Model: `User`. Session and role che
 - **Approve**: a super admin opens `/admin/users` and sets approval, role (USER or ADMIN) and collection flags through `updateUserAdmin`.
 - **Login**: `loginUser` checks approval and password, then creates a 6-hour session. 10 attempts per account in 15 minutes; a correct login or a password reset clears the count.
 - **Forgot password**: `requestPasswordReset` emails a 6-digit PIN valid for 15 minutes; `resetPassword` checks it, saves the new hash and logs out every device. Five wrong PINs lock the reset until the PIN expires.
-- **Pending badge**: the dashboard shows super admins the count from `getPendingUsersCount`.
+- **Waiting accounts**: the home page shows super admins how many there are ([dashboard](dashboard.md)).
 
 ## Notes
 

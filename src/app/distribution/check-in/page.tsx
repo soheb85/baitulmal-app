@@ -23,6 +23,7 @@ import {
   RemarksNotice,
   StatusBadge,
 } from "@/components/beneficiary/FamilyDetails";
+import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
 import ListSkeleton from "@/components/ui/ListSkeleton";
@@ -143,8 +144,9 @@ function CheckInContent() {
 
           {data && (
             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="min-w-0 text-2xl font-bold leading-tight text-gray-900 dark:text-white break-words">
+              <div className="flex items-center gap-3">
+                <Avatar name={data.fullName} size="lg" blocked={data.status === "BLACKLISTED"} />
+                <h2 className="flex-1 min-w-0 text-2xl font-semibold leading-tight text-gray-900 dark:text-white break-words">
                   {data.fullName}
                 </h2>
                 <StatusBadge status={data.status} />
@@ -159,14 +161,18 @@ function CheckInContent() {
                 <Notice tone="success" icon={CheckCircle2} title={`Ration Collected for ${new Date().getFullYear()}`} />
               )}
               {checkInState === "QUEUED" && (
-                <div className="px-5 py-6 rounded-2xl bg-green-900 text-white text-center star-pattern">
-                  <p className="flex items-center justify-center gap-2 text-base text-green-100">
-                    <Clock className="w-5 h-5" /> Already in Queue
-                  </p>
-                  <p className="mt-1 text-6xl font-bold tabular-nums">
-                    <span className="sr-only">Token </span>#{data.todayStatus.tokenNumber}
-                  </p>
-                  <p className="mt-2 text-base text-green-100">Send the family to Station 2</p>
+                <div className="hero ticket-in relative rounded-3xl text-center">
+                  <div className="px-5 pt-6 pb-5">
+                    <p className="flex items-center justify-center gap-2 text-base text-green-100">
+                      <Clock className="w-5 h-5" /> Already in Queue
+                    </p>
+                    <p className="mt-2 text-8xl font-semibold leading-none tracking-tight text-gold">
+                      <span className="sr-only">Token </span>#{data.todayStatus.tokenNumber}
+                    </p>
+                  </div>
+                  {/* The tear line of a paper ticket, with a notch at each side */}
+                  <div className="relative mx-6 border-t-2 border-dashed border-white/25 dark:border-white/25 before:absolute before:-left-9 before:-top-3 before:w-6 before:h-6 before:rounded-full before:bg-gray-50 dark:before:bg-gray-950 after:absolute after:-right-9 after:-top-3 after:w-6 after:h-6 after:rounded-full after:bg-gray-50 dark:after:bg-gray-950" />
+                  <p className="px-5 py-4 text-lg font-medium">Send the family to Station 2</p>
                 </div>
               )}
               {checkInState === "EXPIRED" && (
@@ -224,7 +230,7 @@ function CheckInContent() {
         </div>
 
         {checkInState === "READY" && queueOpen && (
-          <div className="max-lg:sticky max-lg:bottom-(--bottom-nav) z-10 max-lg:-mx-5 max-lg:px-5 max-lg:py-3 space-y-3 max-lg:bg-gray-50/95 max-lg:dark:bg-gray-950/95 max-lg:backdrop-blur max-lg:border-t border-gray-200 dark:border-gray-800">
+          <div className="max-lg:sticky max-lg:bottom-(--bottom-nav) z-10 max-lg:-mx-5 max-lg:px-5 max-lg:py-3 space-y-3 max-lg:bg-gray-50/85 max-lg:dark:bg-gray-950/85 max-lg:backdrop-blur-lg max-lg:border-t border-gray-200 dark:border-gray-800">
             <input
               type="text"
               aria-label="Excel row or note, optional"

@@ -21,8 +21,8 @@ export default function Segmented<T extends string>({ label, options, value, onC
           className={cn(
             "flex-1 min-w-0 min-h-11 px-2 rounded-xl text-sm sm:text-base font-medium truncate transition",
             option.value === value
-              ? "bg-white dark:bg-gray-950 text-gray-900 dark:text-white shadow-sm"
-              : "text-gray-600 dark:text-gray-400"
+              ? "bg-white dark:bg-gray-950 text-green-800 dark:text-green-300 font-semibold shadow-sm"
+              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
           )}
         >
           {option.label}

@@ -10,6 +10,18 @@ Newest first. Add an entry for every change:
 
 ---
 
+## 2026-12-30: New look for the whole app, quick search, new home page
+Asked for by the owner ("more advanced and modern UI"). Rules for giving rations, approvals and rights are unchanged.
+- **Colours and depth**: own green and gray in `globals.css`, a gold accent, soft shadows, a green-black dark mode. All screens get it through the shared parts. See [shared UI](modules/shared-ui.md#style).
+- **Quick search** (`components/layout/QuickSearch.tsx`): Ctrl+K or the search button, for screens and families.
+- **Home page**: today's distribution, a list of what needs attention, and two charts. `getHomeData` replaces `getDashboardStats`, `getCycleStats` and `getPendingUsersCount`. The links to the other screens are now only in the menu and quick search. Visitors see a welcome page instead of empty figures. See [dashboard](modules/dashboard.md).
+- **Queue**: the next token is shown large on top (`components/distribution/QueueCard.tsx`). **Check-in**: the token looks like a ticket.
+- **Families**: initials, and rations as dots, in the list, profile and check-in.
+- **Smaller**: login beside a green panel on computers, small boxes slide up from the bottom on phones, a page outline instead of the full-screen spinner, fund colours that colour-blind people can tell apart.
+- **Fixed**: B31. **Found, not fixed**: B30.
+- **Tested** on a separate copy with made-up families: the 335 existing browser checks, and 40 new ones for the home figures, quick search, queue and visitors.
+- Status: committed on redesign-and-security-fixes. No new packages.
+
 ## 2026-12-30: Excel import repaired, clean-up
 Asked for by the owner.
 - **Excel import** repaired and redesigned (B15, B18, B28). It **stays switched off** (`LEGACY_IMPORT_ENABLED`), because all old data is imported.

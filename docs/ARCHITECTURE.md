@@ -25,8 +25,8 @@ src/
     beneficiaries/       List, detail, edit
     distribution/        check-in, live-queue
     login/ register/ register-user/ verify/
-  components/            Shared components: ui/ (general), layout/ (menu), admin/ (tools), beneficiary/, collections/, forms/
-  constants/             databaseSchema.ts (field map for the tools), session.ts (cookie name), features.ts (import switch), backup.ts (backup columns), navigation.ts (menu), funds.ts, eligibility.ts (pincodes), verification.ts (authorities)
+  components/            Shared components: ui/ (general), layout/ (menu), admin/ (tools), home/ (charts), distribution/, beneficiary/, collections/, forms/
+  constants/             databaseSchema.ts (field map for the tools), session.ts (cookie name), features.ts (import switch), backup.ts (backup columns), navigation.ts (menu), funds.ts, stock.ts (low stock limit), eligibility.ts (pincodes), verification.ts (authorities)
   hooks/                 useBackNavigation, useDebounce, useSavedState (filters kept until the tab closes)
   lib/                   auth, cycle (ration rules), queue (distribution day and tokens), settings (app settings), familyList (one page of families), searchQuery, pagination, reportPdf, beneficiaryInput, mongoose, logger, importRow (Excel import), utils
   models/                Mongoose schemas

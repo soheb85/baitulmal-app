@@ -79,7 +79,7 @@ export default function ListEditorPage() {
           {entries.length === 0 ? (
             <EmptyState icon={ListX} title="This list is empty" />
           ) : (
-            <ul className="divide-y divide-gray-200 dark:divide-gray-800 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+            <ul className="surface divide-y divide-gray-200 dark:divide-gray-800">
               {entries.map((entry, index) => (
                 <li key={index} className="p-4 flex items-center gap-3">
                   <div className="flex-1 min-w-0">

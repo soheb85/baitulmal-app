@@ -2,9 +2,9 @@ import { Loader2, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const VARIANTS = {
-  primary: "bg-green-700 hover:bg-green-800 text-white shadow-sm",
+  primary: "bg-green-700 hover:bg-green-800 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_6px_16px_-8px_rgb(15_101_64/0.7)]",
   secondary:
-    "bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700",
+    "bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-700",
   danger: "bg-red-600 hover:bg-red-700 text-white shadow-sm",
 };
 

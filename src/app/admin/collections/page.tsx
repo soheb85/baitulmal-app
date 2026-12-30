@@ -28,7 +28,8 @@ type Stats = NonNullable<Awaited<ReturnType<typeof getCollectionDashboardData>>[
 type Collector = { name: string; total: number; challanCount: number };
 
 const PAGE_SIZE = 10;
-const FUND_COLORS = { green: "bg-green-600", blue: "bg-blue-500", purple: "bg-purple-500" };
+// Checked to stay apart for colour-blind people, on white and on the dark background
+const FUND_COLORS = { green: "bg-[#177d4e]", blue: "bg-[#2f7fd6]", orange: "bg-[#d9791c]" };
 
 const PERIODS: { value: DateFilter; label: string }[] = [
   { value: "TODAY", label: "Today" },
@@ -140,9 +141,9 @@ export default function CollectionsPage() {
           <ListSkeleton rows={2} />
         ) : (
           <div className="grid lg:grid-cols-2 gap-4">
-            <div className="p-5 rounded-2xl bg-green-900 text-white star-pattern">
+            <div className="hero p-5 sm:p-7 rounded-3xl">
               <p className="text-base text-green-100">Approved collection</p>
-              <p className="mt-1 text-4xl font-bold tabular-nums break-words">{formatRupees(stats.grandTotal)}</p>
+              <p className="mt-1 text-5xl font-semibold tracking-tight break-words">{formatRupees(stats.grandTotal)}</p>
               <dl className="mt-6 grid grid-cols-2 gap-4">
                 <div>
                   <dt className="text-sm text-green-100">Cash</dt>
@@ -208,7 +209,7 @@ export default function CollectionsPage() {
                       <button
                         type="button"
                         onClick={() => setSelected(challan)}
-                        className="w-full p-4 flex items-center gap-3 text-left rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-green-600"
+                        className="surface surface-hover w-full p-4 flex items-center gap-3 text-left"
                       >
                         <span className="flex-1 min-w-0">
                           <span className="block text-base font-semibold text-gray-900 dark:text-white truncate">{challan.submittedByName}</span>

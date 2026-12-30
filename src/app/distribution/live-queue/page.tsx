@@ -3,9 +3,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useCallback } from "react";
-import { ChevronRight, Clock, FileText, Loader2, PackageCheck, RefreshCw, Search, Users } from "lucide-react";
+import { RefreshCw, Search, Users } from "lucide-react";
 import { getLiveQueue, markDistributed } from "@/app/actions/distributionActions";
 import { getStock } from "@/app/actions/inventoryActions";
+import QueueCard from "@/components/distribution/QueueCard";
 import Button from "@/components/ui/Button";
 import DetailRow from "@/components/ui/DetailRow";
 import EmptyState from "@/components/ui/EmptyState";
@@ -18,7 +19,7 @@ import PageBody from "@/components/ui/PageBody";
 import PageHeader from "@/components/ui/PageHeader";
 import Pagination from "@/components/ui/Pagination";
 import TextField from "@/components/ui/TextField";
-import { formatAadhaar, formatRupees } from "@/lib/format";
+import { formatAadhaar } from "@/lib/format";
 import { getPageCount } from "@/lib/pagination";
 
 const PAGE_SIZE = 24;
@@ -89,13 +90,6 @@ export default function LiveQueuePage() {
     };
   }, [fetchQueue]);
 
-  const isFromYesterday = (dateString: string) => {
-    if (!dateString) return false;
-    const tokenDate = new Date(dateString);
-    const today = new Date();
-    return tokenDate.getDate() !== today.getDate() || tokenDate.getMonth() !== today.getMonth();
-  };
-
   const handleDistribute = (person: any) => {
     setSelectedPerson(person);
     setShowConfirm(true);
@@ -150,15 +144,15 @@ export default function LiveQueuePage() {
       </PageHeader>
 
       <PageBody>
-        <dl className="grid grid-cols-3 rounded-2xl bg-green-900 text-white text-center divide-x divide-white/15 star-pattern">
+        <dl className="surface grid grid-cols-3 text-center divide-x divide-gray-200 dark:divide-gray-800">
           {[
             { label: "In Queue", value: queue.length },
             { label: "Distributed", value: distributedCount },
             { label: "Kits in stock", value: stock ?? "..." },
           ].map((figure) => (
-            <div key={figure.label} className="flex flex-col-reverse px-2 py-5 border-white/15 dark:border-white/15">
-              <dt className="mt-1.5 text-sm sm:text-base text-green-100">{figure.label}</dt>
-              <dd className="text-4xl font-bold leading-none tabular-nums">{figure.value}</dd>
+            <div key={figure.label} className="flex flex-col-reverse px-2 py-4">
+              <dt className="mt-1 text-sm sm:text-base text-gray-500 dark:text-gray-400">{figure.label}</dt>
+              <dd className="text-3xl font-semibold leading-tight text-gray-900 dark:text-white">{figure.value}</dd>
             </div>
           ))}
         </dl>
@@ -190,74 +184,16 @@ export default function LiveQueuePage() {
         )}
 
         <ul className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {shown.map((person) => {
-            const isNext = person._id === queue[0]?._id;
-            return (
-              <li
-                key={person._id}
-                className={`flex flex-col p-4 bg-white dark:bg-gray-900 border rounded-2xl animate-in fade-in ${
-                  isNext ? "border-green-600 dark:border-green-600 ring-2 ring-green-600/20" : "border-gray-200 dark:border-gray-800"
-                }`}
-              >
-                <div className="flex items-start gap-4">
-                  <div
-                    className={`min-w-20 px-3 py-2 rounded-xl text-center ${
-                      isNext ? "bg-green-700 text-white" : "bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white"
-                    }`}
-                  >
-                    <p className="text-sm">{isNext ? "Next" : "Token"}</p>
-                    <p className="text-4xl font-bold leading-tight tabular-nums">{person.todayStatus?.tokenNumber}</p>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h2 className="text-lg font-bold leading-snug text-gray-900 dark:text-white break-words line-clamp-2">
-                      {person.fullName}
-                    </h2>
-                    <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400 break-words line-clamp-2">
-                      {person.currentAddress}
-                    </p>
-                  </div>
-                </div>
-
-                {isFromYesterday(person.todayStatus.date) && (
-                  <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-orange-700 dark:text-orange-400">
-                    <Clock className="w-4 h-4 shrink-0" /> Waiting Since Yesterday
-                  </p>
-                )}
-                {person.todayStatus?.tempNote && (
-                  <p className="mt-3 flex items-start gap-2 px-3 py-2 rounded-xl text-base font-semibold bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200">
-                    <FileText className="w-5 h-5 mt-0.5 shrink-0" />
-                    <span className="min-w-0 break-words">{person.todayStatus.tempNote}</span>
-                  </p>
-                )}
-
-                <dl className="my-4 divide-y divide-gray-100 dark:divide-gray-800">
-                  <DetailRow label="Aadhaar">{formatAadhaar(person.aadharNumber)}</DetailRow>
-                  <DetailRow label="Mobile">{person.mobileNumber}</DetailRow>
-                  <DetailRow label="Work">{person.isEarning ? person.occupation : "No income"}</DetailRow>
-                  <DetailRow label="Family income">{formatRupees(person.totalFamilyIncome)} / month</DetailRow>
-                </dl>
-
-                <Button icon={PackageCheck} className="mt-auto min-h-14 text-lg" onClick={() => handleDistribute(person)}>
-                  Mark Given
-                </Button>
-                <button
-                  onClick={() => handleViewProfile(person._id)}
-                  disabled={viewingProfileId === person._id}
-                  className="w-full min-h-11 mt-1 -mb-2 flex items-center justify-center gap-1 text-base font-medium text-gray-600 dark:text-gray-300 disabled:opacity-50"
-                >
-                  {viewingProfileId === person._id ? (
-                    <>
-                      Opening Profile <Loader2 className="w-4 h-4 animate-spin" />
-                    </>
-                  ) : (
-                    <>
-                      View Full Profile <ChevronRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </li>
-            );
-          })}
+          {shown.map((person) => (
+            <QueueCard
+              key={person._id}
+              person={person}
+              isNext={person._id === queue[0]?._id}
+              isOpening={viewingProfileId === person._id}
+              onGive={() => handleDistribute(person)}
+              onOpenProfile={() => handleViewProfile(person._id)}
+            />
+          ))}
         </ul>
         {visible.length > PAGE_SIZE && (
           <Pagination page={currentPage} pageSize={PAGE_SIZE} total={visible.length} onPageChange={setPage} />
@@ -266,7 +202,7 @@ export default function LiveQueuePage() {
 
       <Modal open={showConfirm} onClose={() => !processing && setShowConfirm(false)} label="Confirm Distribution">
         <h2 className="text-xl font-bold text-center">Confirm Distribution</h2>
-        <p className="mt-3 text-center text-5xl font-bold tabular-nums text-green-700 dark:text-green-400">
+        <p className="mt-3 text-center text-6xl font-semibold tracking-tight text-green-700 dark:text-green-400">
           <span className="sr-only">Token </span>#{selectedPerson?.todayStatus?.tokenNumber}
         </p>
         <dl className="my-5 divide-y divide-gray-100 dark:divide-gray-800">

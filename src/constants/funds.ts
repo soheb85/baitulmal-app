@@ -3,7 +3,7 @@
 export const FUNDS = [
   { key: "baitulmal", label: "Baitulmal", tone: "green", hasBook: true },
   { key: "madarsa", label: "Madarsa", tone: "blue", hasBook: true },
-  { key: "fitra", label: "Fitra", tone: "purple", hasBook: false },
+  { key: "fitra", label: "Fitra", tone: "orange", hasBook: false },
 ] as const;
 
 export type Fund = (typeof FUNDS)[number];

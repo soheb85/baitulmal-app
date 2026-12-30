@@ -15,7 +15,7 @@ Files: `src/app/admin/reports/page.tsx`, `actions/reportActions.ts`, `lib/report
 
 Files: `src/app/admin/inventory/page.tsx`, `actions/inventoryActions.ts`.
 
-One stock figure for `RATION_KIT`. The page lets only SUPER_ADMIN edit, and warns below 50. Each distribution subtracts 1. If the document does not exist yet, distributions do not create it.
+One stock figure for `RATION_KIT`. The page lets only SUPER_ADMIN edit, and warns below 50 (`LOW_STOCK` in `constants/stock.ts`, also used by the home page). Each distribution subtracts 1. If the document does not exist yet, distributions do not create it.
 
 ## Audit: `/admin/audit`
 

@@ -6,7 +6,7 @@ export default function Card({ title, className, children }: CardProps) {
   return (
     <section
       className={cn(
-        "w-full min-w-0 p-4 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl",
+        "surface w-full min-w-0 p-4 sm:p-5",
         className
       )}
     >

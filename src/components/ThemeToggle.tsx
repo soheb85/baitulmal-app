@@ -5,7 +5,7 @@ import { Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 import IconButton from "@/components/ui/IconButton"
 
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const { resolvedTheme, setTheme } = useTheme()
   const [mounted, setMounted] = React.useState(false)
 
@@ -25,6 +25,7 @@ export function ThemeToggle() {
     <IconButton
       icon={isDark ? Sun : Moon}
       label={isDark ? "Use light theme" : "Use dark theme"}
+      className={className}
       onClick={() => setTheme(isDark ? "light" : "dark")}
     />
   )

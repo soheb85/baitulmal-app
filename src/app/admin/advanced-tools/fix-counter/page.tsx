@@ -63,6 +63,7 @@ export default function FixCounterPage() {
         <TextField
           label="Set the last token to"
           inputMode="numeric"
+          disabled={current === null} // Loading fills this in, and would replace what was typed
           value={typed}
           onChange={(e) => setTyped(e.target.value.replace(/\D/g, "").slice(0, 5))}
         />

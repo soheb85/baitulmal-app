@@ -196,14 +196,16 @@ export function MembersCard({ family }: Props) {
   ];
   return (
     <Card title={`Family Members (${members.length})`}>
-      <dl className="mb-4 grid grid-cols-4 gap-2 text-center">
-        {counts.map(([label, count]) => (
-          <div key={label} className="flex flex-col-reverse py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60">
-            <dt className="text-sm text-gray-500 dark:text-gray-400">{label}</dt>
-            <dd className="text-xl font-bold text-gray-900 dark:text-white">{count || 0}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="@container">
+        <dl className="mb-4 grid grid-cols-2 @xs:grid-cols-4 gap-2 text-center">
+          {counts.map(([label, count]) => (
+            <div key={label} className="flex flex-col-reverse py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60">
+              <dt className="text-sm text-gray-500 dark:text-gray-400">{label}</dt>
+              <dd className="text-xl font-bold text-gray-900 dark:text-white">{count || 0}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
       {members.length === 0 && <p className="text-base text-gray-500 dark:text-gray-400">No members added</p>}
       <ul className={LIST}>
         {members.map((member, index) => (

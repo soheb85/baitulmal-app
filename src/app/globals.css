@@ -10,6 +10,40 @@
   --font-inter: var(--face-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
+/* The app's own colours. They replace Tailwind's gray and green, so bg-gray-50 or
+   text-green-700 anywhere uses these: grays with a hint of green, and a calmer green. */
+@theme {
+  --color-gray-50: #f6f7f4;
+  --color-gray-100: #eceee8;
+  --color-gray-200: #dfe3da;
+  --color-gray-300: #c6ccc1;
+  --color-gray-400: #8d978a;
+  --color-gray-500: #616b5e;
+  --color-gray-600: #4b544a;
+  --color-gray-700: #39413a;
+  --color-gray-800: #242d27;
+  --color-gray-900: #141b17;
+  --color-gray-950: #0a0f0c;
+
+  --color-green-50: #effaf3;
+  --color-green-100: #d9f2e2;
+  --color-green-200: #b5e4c8;
+  --color-green-300: #82cfa4;
+  --color-green-400: #4bb67f;
+  --color-green-500: #269a63;
+  --color-green-600: #177d4e;
+  --color-green-700: #0f6540;
+  --color-green-800: #0e5035;
+  --color-green-900: #0c3f2b;
+  --color-green-950: #072519;
+
+  /* Accent on dark green areas only */
+  --color-gold: #e6bf66;
+
+  --shadow-card: 0 1px 2px rgb(12 40 26 / 0.05), 0 10px 24px -16px rgb(12 40 26 / 0.18);
+  --shadow-pop: 0 2px 6px rgb(12 40 26 / 0.08), 0 24px 48px -16px rgb(12 40 26 / 0.35);
+}
+
 @layer base {
   /* Tailwind 4 draws borders in the text colour unless told otherwise */
   *,
@@ -71,7 +105,76 @@
   .has-bottom-nav { --bottom-nav: calc(4rem + env(safe-area-inset-bottom)); }
 }
 
-/* Eight-pointed star, used faintly on the dark green areas */
-@utility star-pattern {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none' stroke='%23fff' stroke-opacity='.06'%3E%3Cpath d='M18 18h36v36H18z'/%3E%3Cpath d='M36 10.5 61.5 36 36 61.5 10.5 36z'/%3E%3C/svg%3E");
+/* White box with a soft edge: cards, list rows, tiles */
+@utility surface {
+  background-color: var(--color-white);
+  border: 1px solid var(--color-gray-200);
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow-card);
+  &:where(.dark, .dark *) {
+    background-color: var(--color-gray-900);
+    border-color: var(--color-gray-800);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+}
+
+/* A surface that can be tapped */
+@utility surface-hover {
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  &:hover {
+    border-color: var(--color-green-600);
+    box-shadow: var(--shadow-pop);
+  }
+  &:active {
+    transform: scale(0.985);
+  }
+}
+
+/* Dark green area with light from the top right and a faint eight-pointed star pattern */
+@utility hero {
+  color: var(--color-white);
+  background-color: var(--color-green-900);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none' stroke='%23fff' stroke-opacity='.06'%3E%3Cpath d='M18 18h36v36H18z'/%3E%3Cpath d='M36 10.5 61.5 36 36 61.5 10.5 36z'/%3E%3C/svg%3E"),
+    radial-gradient(90% 130% at 100% 0%, rgb(38 154 99 / 0.55), transparent 65%),
+    linear-gradient(160deg, var(--color-green-900), var(--color-green-950));
+}
+
+/* Placeholder while something loads: a light band moves over it */
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+@utility skeleton {
+  background: linear-gradient(100deg, var(--color-gray-200) 40%, var(--color-gray-100) 50%, var(--color-gray-200) 60%) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  &:where(.dark, .dark *) {
+    background-image: linear-gradient(100deg, var(--color-gray-800) 40%, var(--color-gray-700) 50%, var(--color-gray-800) 60%);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* The thin line at the top while a page opens */
+@keyframes page-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+@utility page-progress {
+  animation: page-progress 1.1s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* A new token drops in */
+@keyframes ticket {
+  0% { opacity: 0; transform: translateY(-1.5rem) scale(0.92); }
+  60% { transform: translateY(0.25rem) scale(1.015); }
+}
+@utility ticket-in {
+  animation: ticket 0.45s ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }

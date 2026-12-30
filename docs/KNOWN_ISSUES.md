@@ -8,7 +8,9 @@ None known.
 
 ## Bugs
 
-None known in the code. Left in the data: families imported from Excel before 2026-12-30 can have `registerDateManual` in January 1970 (B18). Only the Excel export uses the field. The right date is 30 December 1899 plus the stored milliseconds value in days.
+- **B30**: restoring a backup does not bring back the registration date. A family that was deleted and then restored counts as registered today, although the file has the date ("System Created At"). `restoreActions.ts` does not read that column.
+
+Left in the data: families imported from Excel before 2026-12-30 can have `registerDateManual` in January 1970 (B18). Only the Excel export uses the field. The right date is 30 December 1899 plus the stored milliseconds value in days.
 
 ## Cycle rule limits to know about
 
@@ -66,3 +68,4 @@ Move items here with the date and changelog entry.
 | B28 | Excel import: "M" became female, a missing mobile number was saved as "undefined", numbers with spaces or +91 failed, failed rows were not counted, and row numbers were wrong after an empty row | 2026-12-30 |
 | B29 | A backup file over 1 MB could not be restored (found in the code; files over 1 MB now tested) | 2026-12-30 |
 | S9 | The home page numbers (counts only) could be requested without a login | 2026-12-30 |
+| B31 | Fix token counter: a number typed before the page had loaded was replaced | 2026-12-30 |

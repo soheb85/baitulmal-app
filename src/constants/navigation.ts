@@ -5,7 +5,7 @@ import {
 
 // Every screen in the menu, and who sees it. This only hides links: the server actions
 // and layouts do the real permission checks.
-type NavSession = { role: string; hasCollectionAccess: boolean };
+export type NavSession = { role: string; hasCollectionAccess: boolean };
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; show?: (session: NavSession) => boolean };
 export type NavGroup = { title: string; items: NavItem[] };

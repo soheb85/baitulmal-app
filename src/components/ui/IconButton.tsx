@@ -13,7 +13,7 @@ export default function IconButton({ icon: Icon, label, className, ...props }: I
       aria-label={label}
       title={label}
       className={cn(
-        "w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-200 active:scale-95 transition",
+        "w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-200 hover:border-gray-400 dark:hover:border-gray-600 active:scale-95 transition",
         className
       )}
       {...props}

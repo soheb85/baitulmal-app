@@ -206,7 +206,7 @@ export default function ApprovalPage() {
               <button
                 type="button"
                 onClick={() => setReviewing(challan)}
-                className="w-full p-4 flex items-center gap-3 text-left rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-green-600"
+                className="surface surface-hover w-full p-4 flex items-center gap-3 text-left"
               >
                 <span className="flex-1 min-w-0">
                   <span className="block text-lg font-semibold text-gray-900 dark:text-white truncate">{challan.submittedByName}</span>

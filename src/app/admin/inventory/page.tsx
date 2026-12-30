@@ -12,9 +12,9 @@ import NavigationLoader from "@/components/ui/NavigationLoader";
 import Notice from "@/components/ui/Notice";
 import PageBody from "@/components/ui/PageBody";
 import PageHeader from "@/components/ui/PageHeader";
+import { LOW_STOCK } from "@/constants/stock";
 import { useBackNavigation } from "@/hooks/useBackNavigation";
 
-const LOW_STOCK = 50;
 const STEPS = [10, 50, 100];
 
 export default function InventoryPage() {

@@ -17,9 +17,12 @@ import {
   RemarksNotice,
   StatusBadge,
 } from "@/components/beneficiary/FamilyDetails";
+import RationDots from "@/components/beneficiary/RationDots";
+import Avatar from "@/components/ui/Avatar";
 import Badge from "@/components/ui/Badge";
 import Notice from "@/components/ui/Notice";
 import Segmented from "@/components/ui/Segmented";
+import { getRationLimit } from "@/lib/cycle";
 import { hasLiveToken } from "@/lib/queue";
 
 type Tab = "OVERVIEW" | "MEMBERS" | "RATION";
@@ -48,12 +51,16 @@ export default function FamilyProfile({ family, cycleAction, children }: FamilyP
 
   return (
     <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4">
-      <div>
-        <h2 className="text-2xl lg:text-3xl font-bold leading-tight text-gray-900 dark:text-white break-words">{family.fullName}</h2>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <StatusBadge status={family.status} />
-          {family.isException && <Badge tone="amber">Special exception</Badge>}
-          <Badge>{family.area || family.currentPincode}</Badge>
+      <div className="surface p-4 sm:p-5 flex items-start gap-4">
+        <Avatar name={family.fullName} size="lg" blocked={family.status === "BLACKLISTED"} />
+        <div className="flex-1 min-w-0">
+          <h2 className="text-2xl lg:text-3xl font-semibold leading-tight tracking-tight text-gray-900 dark:text-white break-words">{family.fullName}</h2>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <StatusBadge status={family.status} />
+            {family.isException && <Badge tone="amber">Special exception</Badge>}
+            <Badge>{family.area || family.currentPincode}</Badge>
+            <RationDots taken={family.distributedYears?.length || 0} limit={getRationLimit(family)} />
+          </div>
         </div>
       </div>
 

@@ -91,7 +91,7 @@ export default function AuditPage() {
           <>
             <ul
               className={cn(
-                "px-4 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800 transition-opacity",
+                "surface px-4 divide-y divide-gray-100 dark:divide-gray-800 transition-opacity",
                 loading && "opacity-50"
               )}
             >
