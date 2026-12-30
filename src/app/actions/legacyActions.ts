@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { LEGACY_IMPORT_CLOSED, LEGACY_IMPORT_ENABLED } from "@/constants/features";
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
-import { logAction } from "@/lib/logger"; // Imported logger
+import { logAction } from "@/lib/logger";
 
 export async function syncLegacyData(id: string, years: number[]) {
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
+  if (!LEGACY_IMPORT_ENABLED) return { success: false, message: LEGACY_IMPORT_CLOSED };
   await connectDB();
 
   try {

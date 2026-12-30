@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
@@ -14,6 +15,8 @@ export async function updateBeneficiaryStatus(
   reason?: string,
   customDateString?: string
 ) {
+  // Volunteers can look up a family, but only admins decide (owner, 2026-12-30)
+  if (!(await hasRole("ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
@@ -28,13 +31,18 @@ export async function updateBeneficiaryStatus(
 
     if (newStatus === "ACTIVE") {
       const approvalText = `Approved By ${authority} on ${dateString}`;
+      const person = await Beneficiary.findById(id).select("comments").lean();
+      const oldComments = person?.comments?.trim() || "";
       updateData = {
         status: "ACTIVE",
         approvedBy: authority,
         approvedAt: actionDate, 
         rejectionReason: "",
         rejectionBy: "",
-        comments: `[${approvalText}]`
+        // Keep what was written before, and do not repeat the same approval
+        comments: oldComments.includes(`[${approvalText}]`)
+          ? oldComments
+          : `${oldComments}\n[${approvalText}]`.trim()
       };
       logDetails = `Status updated to ACTIVE. ${approvalText} (Action by ${adminName})`;
 
@@ -52,7 +60,6 @@ export async function updateBeneficiaryStatus(
       logDetails = `Status updated to BLACKLISTED. ${rejectionText} (Action by ${adminName})`;
     }
 
-    // 🌟 FIXED DEPRECATION WARNING HERE 🌟
     const updatedPerson = await Beneficiary.findByIdAndUpdate(id, updateData, { returnDocument: 'after' });
     
     if (!updatedPerson) return { success: false, message: "Beneficiary not found" };

@@ -1,22 +1,31 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { ALLOWED_PINCODES } from "@/constants/eligibility";
+import { pickFormFields } from "@/lib/beneficiaryInput";
+import { getCycleEnd } from "@/lib/cycle";
+import { hasRole, NOT_ALLOWED, readSession } from "@/lib/auth";
+import { getSettings } from "@/lib/settings";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
-import { logAction } from "@/lib/logger"; // Imported logger
+import { logAction } from "@/lib/logger";
 
 export async function registerBeneficiary(formData: any) {
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
+  if (!(await getSettings()).allowNewRegistrations && !(await hasRole("ADMIN"))) {
+    return { success: false, message: "New registrations are closed. Please ask an admin." };
+  }
   await connectDB();
 
   try {
     // 1. Enhanced Duplicate Check for Aadhaar
     const existingAadhar = await Beneficiary.findOne({ aadharNumber: formData.aadharNumber });
     if (existingAadhar) {
-      const expiryYear = new Date(existingAadhar.verificationCycle.endDate).getFullYear();
+      const validUntil = new Date(existingAadhar.verificationCycle.endDate).toLocaleDateString("en-IN");
       return { 
         success: false, 
-        message: `This Aadhaar is already registered for ${existingAadhar.fullName}. Valid until Ramzan ${expiryYear}.` 
+        message: `This Aadhaar is already registered for ${existingAadhar.fullName}. Valid until ${validUntil}.` 
       };
     }
 
@@ -26,8 +35,7 @@ export async function registerBeneficiary(formData: any) {
     }
 
     // 2. Validate Pincode Logic
-    const allowedPincodes = ["400024", "400070"]; 
-    if (!formData.isException && !allowedPincodes.includes(formData.currentPincode)) {
+    if (!formData.isException && !ALLOWED_PINCODES.includes(formData.currentPincode)) {
        return { 
          success: false, 
          message: `Area ${formData.currentPincode} is not eligible. If this is an approved special case, please check the 'Special Case Exception' box below.` 
@@ -37,18 +45,17 @@ export async function registerBeneficiary(formData: any) {
     const manualDate = formData.registerDateManual ? new Date(formData.registerDateManual) : new Date();
 
     const start = new Date();
-    const expiry = new Date(start);
-    expiry.setFullYear(expiry.getFullYear() + 3);
-    expiry.setDate(expiry.getDate() - 45);
+    const session = await readSession();
 
     // 3. Create Record with 3-Year Cycle Initialization
     const person = await Beneficiary.create({
-      ...formData,
+      ...pickFormFields(formData),
       status: "ACTIVE",
+      createdBy: session?.name,
       registerDateManual: manualDate,
       verificationCycle: {
         startDate: start,
-        endDate: expiry,
+        endDate: getCycleEnd(start),
         isFullyVerified: true
       },
     });

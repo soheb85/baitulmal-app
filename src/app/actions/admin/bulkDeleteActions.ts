@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
+import { escapeRegex } from "@/lib/searchQuery";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
@@ -8,10 +10,11 @@ import { logAction } from "@/lib/logger";
 
 // --- 1. SEARCH FOR SPECIFIC DELETION ---
 export async function searchForBulkDelete(query: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return [];
   await connectDB();
   if (!query) return [];
 
-  const regex = new RegExp(query, "i");
+  const regex = new RegExp(escapeRegex(query.trim()), "i");
   const results = await Beneficiary.find({
     $or: [
       { fullName: regex },
@@ -27,6 +30,7 @@ export async function searchForBulkDelete(query: string) {
 
 // --- 2. DELETE SELECTED ARRAY OF IDs ---
 export async function executeBulkDelete(ids: string[]) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
@@ -53,6 +57,7 @@ export async function executeBulkDelete(ids: string[]) {
 
 // --- 3. GET TOTAL COUNT FOR WIPE TAB ---
 export async function getTotalBeneficiaryCount() {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const count = await Beneficiary.countDocuments();
@@ -64,6 +69,7 @@ export async function getTotalBeneficiaryCount() {
 
 // --- 4. NUCLEAR OPTION: WIPE ENTIRE DATABASE ---
 export async function executeWipeAll() {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {

@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
+import { escapeRegex } from "@/lib/searchQuery";
 import Beneficiary from "@/models/Beneficiary";
 
 type ReportFilters = {
@@ -15,6 +17,7 @@ type ReportFilters = {
 };
 
 export async function getReportData(filters: ReportFilters) {
+  if (!(await hasRole("ADMIN"))) return { title: "Not authorized", date: "", total: 0, data: [] };
   await connectDB();
   
   let beneficiaries;
@@ -31,7 +34,7 @@ export async function getReportData(filters: ReportFilters) {
       baseQuery.housingType = filters.housingFilter;
   }
   if (filters.areaFilter && filters.areaFilter.trim() !== '') {
-      baseQuery.area = { $regex: filters.areaFilter.trim(), $options: "i" }; // Case-insensitive search
+      baseQuery.area = { $regex: escapeRegex(filters.areaFilter.trim()), $options: "i" }; // Case-insensitive search
   }
 
   if (filters.type === "distribution") {

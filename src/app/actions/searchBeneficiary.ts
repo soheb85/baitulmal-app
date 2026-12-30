@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
+import { getFamilyPage } from "@/lib/familyList";
+import { hasEveryWord, matchesFamily } from "@/lib/searchQuery";
+import { hasLiveToken } from "@/lib/queue";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { isValidObjectId } from "mongoose";
 
 export async function searchBeneficiary(query: string) {
-  console.log("🔍 Search initiated for:", query);
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
 
   await connectDB();
 
@@ -19,12 +23,10 @@ export async function searchBeneficiary(query: string) {
 
     // 1️⃣ QR Scan (Mongo ID)
     if (isValidObjectId(cleanQuery)) {
-      console.log("Scanning by ID...");
       beneficiary = await Beneficiary.findById(cleanQuery).lean();
     }
     // 2️⃣ Mobile / Aadhaar
     else {
-      console.log("Searching by Mobile/Aadhaar...");
       beneficiary = await Beneficiary.findOne({
         $or: [
           { aadharNumber: cleanQuery },
@@ -42,8 +44,10 @@ export async function searchBeneficiary(query: string) {
       };
     }
 
-    // --- Use actual todayStatus stored in DB ---
-    const todayStatus = beneficiary.todayStatus || {
+    // --- Use actual todayStatus stored in DB, unless its token has expired ---
+    const saved = beneficiary.todayStatus;
+    const expired = saved?.status === "CHECKED_IN" && !hasLiveToken(saved);
+    const todayStatus = (!expired && saved) || {
       status: "NOT_CHECKED_IN",
       tokenNumber: null,
       date: null,
@@ -100,7 +104,26 @@ export async function searchBeneficiary(query: string) {
 
     return { success: true, data: serializedData };
   } catch (error: any) {
-    console.error("🔥 Search Error:", error);
+    console.error("Search Error:", error);
     return { success: false, message: "Server error: " + error.message };
+  }
+}
+
+// Master search: several families can match, so the user picks one from the list.
+// Finds names, notes, and parts of a mobile or Aadhaar number.
+export async function searchFamilies(query: string, page = 1) {
+  if (!(await hasRole("USER"))) return { success: false as const, message: NOT_ALLOWED };
+  if (typeof query !== "string" || query.trim().length < 2) {
+    return { success: true as const, rows: [], total: 0, page: 1, pageSize: 10 };
+  }
+
+  await connectDB();
+  try {
+    const text = query.trim().slice(0, 100);
+    const filter = { $or: [...matchesFamily(text), hasEveryWord("comments", text)] };
+    return { success: true as const, ...(await getFamilyPage(filter, { page, pageSize: 10, sort: "NAME" })) };
+  } catch (error) {
+    console.error("Family search error:", error);
+    return { success: false as const, message: "Search failed. Please try again." };
   }
 }

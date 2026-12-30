@@ -1,12 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
+import { PAST_CYCLES_COLUMN, YEARS_COLUMN } from "@/constants/backup";
 import { logAction } from "@/lib/logger";
 
 // Get total count just for the UI display
 export async function getExportCount() {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const count = await Beneficiary.countDocuments();
@@ -18,6 +21,7 @@ export async function getExportCount() {
 
 // Fetch and flatten EVERYTHING for Excel
 export async function fetchAllDataForExport() {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const records = await Beneficiary.find({}).sort({ createdAt: -1 }).lean();
@@ -35,7 +39,7 @@ export async function fetchAllDataForExport() {
       // 2. Format Distribution History Array into a detailed text block
       const historyDetails = r.distributionHistory?.length > 0
         ? r.distributionHistory.map((h: any) => 
-            `Year: ${h.year} | Status: ${h.status} | Token: ${h.tokenNumber || 'N/A'} | Date: ${h.date ? new Date(h.date).toLocaleDateString() : 'N/A'}`
+            `Year: ${h.year} | Status: ${h.status} | Token: ${h.tokenNumber || 'N/A'} | Date: ${h.date ? new Date(h.date).toISOString() : 'N/A'}`
           ).join('\n')
         : "No History";
 
@@ -87,7 +91,19 @@ export async function fetchAllDataForExport() {
         // Verification Logic
         "Cycle Start Date": r.verificationCycle?.startDate ? new Date(r.verificationCycle.startDate).toISOString().split('T')[0] : "",
         "Cycle End Date": r.verificationCycle?.endDate ? new Date(r.verificationCycle.endDate).toISOString().split('T')[0] : "",
+        "Extra Year Allowed?": r.verificationCycle?.extraYear ? "YES" : "NO",
+        "Extra Year Allowed By": r.verificationCycle?.extraYearBy || "",
         "Is Fully Verified?": r.verificationCycle?.isFullyVerified ? "YES" : "NO",
+
+        // Rations taken. Restore needs both columns, so they are never left empty.
+        [YEARS_COLUMN]: r.distributedYears?.length > 0 ? r.distributedYears.join(", ") : "None",
+        [PAST_CYCLES_COLUMN]: JSON.stringify(
+          (r.pastCycles || []).map((p: any) => ({
+            startDate: p.startDate,
+            endDate: p.endDate,
+            distributedYears: p.distributedYears || [],
+          }))
+        ),
 
         // Queue Data
         "Today Queue Status": r.todayStatus?.status || "None",

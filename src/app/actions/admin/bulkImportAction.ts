@@ -1,86 +1,64 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { revalidatePath } from "next/cache";
+import { LEGACY_IMPORT_CLOSED, LEGACY_IMPORT_ENABLED } from "@/constants/features";
+import { hasRole, NOT_ALLOWED, readSession } from "@/lib/auth";
+import { toFamily, toText, type ImportRow } from "@/lib/importRow";
+import { logAction } from "@/lib/logger";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
-import { revalidatePath } from "next/cache";
-import { logAction } from "@/lib/logger";
 
-export async function bulkImportBeneficiaries(data: any[], fileName: string) {
-  await connectDB();
+// Creates a family for each row. Families that are already in the app are left alone.
+export async function bulkImportBeneficiaries(rows: ImportRow[], fileName: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
+  if (!LEGACY_IMPORT_ENABLED) return { success: false, message: LEGACY_IMPORT_CLOSED };
+
   let successCount = 0;
   let skipCount = 0;
-  const errors: string[] = [];
+  let failedCount = 0;
+  const problems: string[] = [];
 
   try {
-    // Start at row 2 assuming row 1 is the Excel header
-    let rowNumber = 2; 
+    await connectDB();
+    const session = await readSession();
 
-    for (const row of data) {
+    for (const row of rows) {
+      const label = `Row ${row.rowNumber}, ${toText(row.name) || "no name"}`;
       try {
-        // SKIPPED: Missing Aadhaar
-        if (!row.aadharNumber) {
+        const family = toFamily(row);
+        const existing = await Beneficiary.findOne({
+          $or: [{ aadharNumber: family.aadharNumber }, { mobileNumber: family.mobileNumber }],
+        }).select("aadharNumber").lean();
+
+        if (existing) {
           skipCount++;
-          errors.push(`Row ${rowNumber} | Name: ${row.name || 'Unknown'} => SKIPPED: Missing Aadhaar Number`);
-          rowNumber++;
+          const number = existing.aadharNumber === family.aadharNumber ? "Aadhaar" : "mobile";
+          problems.push(`${label}: skipped, this ${number} number is already registered.`);
           continue;
         }
 
-        // SKIPPED: Duplicate Aadhaar (Already in DB)
-        const exists = await Beneficiary.findOne({ aadharNumber: String(row.aadharNumber) });
-        if (exists) {
-          skipCount++;
-          errors.push(`Row ${rowNumber} | Name: ${row.name || 'Unknown'} | Aadhaar: ${row.aadharNumber} => SKIPPED: Duplicate. This Aadhaar already exists in the system.`);
-          rowNumber++;
-          continue;
-        }
-
-        // Logic: Extract last 6 digits from Area string for pincode
-        const areaStr = String(row.area || "");
-        const extractedPincode = areaStr.match(/\d{6}$/)?.[0] || "400024";
-
-        const manualDate = row.aidDate ? new Date(row.aidDate) : new Date();
-
+        const now = new Date();
         await Beneficiary.create({
-          fullName: row.name,
-          gender: String(row.gender).toUpperCase() === 'MALE' ? 'MALE' : 'FEMALE',
-          mobileNumber: String(row.mobileNumber),
-          aadharNumber: String(row.aadharNumber),
-          currentAddress: row.address,
-          area: row.area || "",
-          referencedBy: row.referredBy || "", 
-          registerDateManual: manualDate,
-          currentPincode: extractedPincode,
-          aadharPincode: extractedPincode,
-          comments:row.remarks || "",
+          ...family,
           status: "ACTIVE",
-          isException: true, 
-          verificationCycle: {
-            startDate: new Date(),
-            isFullyVerified: true
-          }
+          isException: true, // The old sheets include families from outside the allowed pincodes
+          createdBy: session?.name,
+          verificationCycle: { startDate: now, isFullyVerified: true }, // The model adds the end date
         });
-
         successCount++;
-      } catch (e: any) {
-        // HARD ERROR: Database validation failed
-        errors.push(`Row ${rowNumber} | Name: ${row.name || 'Unknown'} | Aadhaar: ${row.aadharNumber || 'N/A'} => ERROR: ${e.message}`);
+      } catch (error: any) {
+        failedCount++;
+        problems.push(`${label}: not imported. ${error.message}.`);
       }
-      rowNumber++;
     }
 
-    await logAction(
-      "BULK_IMPORT", 
-      "SUPER_ADMIN", 
-      `Imported ${successCount} from file: ${fileName}`
-    );
-
+    await logAction("BULK_IMPORT", "Many families", `Imported ${successCount} from file: ${fileName}`);
+    revalidatePath("/");
     revalidatePath("/beneficiaries");
-    revalidatePath("/dashboard");
-    
-    return { success: true, successCount, skipCount, errors };
+    return { success: true, successCount, skipCount, failedCount, problems };
   } catch (error: any) {
-    console.error("Bulk Import Error:", error);
+    console.error("Excel import error:", error);
     return { success: false, message: error.message };
   }
 }

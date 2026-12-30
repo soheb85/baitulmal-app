@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import SchemaField from "@/models/SchemaField";
 
@@ -59,6 +60,7 @@ const DEFAULT_FIELDS = [
 
 // 1. Fetch all fields (With Auto-Seed logic)
 export async function fetchSchemaFields() {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     // Check how many items exist
@@ -79,6 +81,7 @@ export async function fetchSchemaFields() {
 
 // 2. Add a new field dynamically from the UI
 export async function addSchemaField(data: { category: string; colorTheme: string; fieldKey: string; fieldType: string; hint?: string }) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const existing = await SchemaField.findOne({ fieldKey: data.fieldKey });
@@ -93,6 +96,7 @@ export async function addSchemaField(data: { category: string; colorTheme: strin
 
 // 3. Delete a field if you make a mistake
 export async function deleteSchemaField(id: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     await SchemaField.findByIdAndDelete(id);

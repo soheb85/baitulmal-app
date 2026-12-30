@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
@@ -8,11 +9,12 @@ import { logAction } from "@/lib/logger";
 
 // --- 1. FIND DUPLICATES ---
 export async function scanForDuplicates(type: "MOBILE" | "AADHAAR" | "ADDRESS" | "NAMES") {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   
   try {
     // ==========================================
-    // NEW LOGIC: Cross-Check All Names (In-Memory)
+    // Compare all names in memory
     // ==========================================
     if (type === "NAMES") {
       // Fetch all records with just the necessary fields to save memory
@@ -146,6 +148,7 @@ export async function scanForDuplicates(type: "MOBILE" | "AADHAAR" | "ADDRESS" |
 
 // --- 2. RESOLVE DUPLICATE (DELETE OR BLACKLIST) ---
 export async function resolveDuplicate(id: string, action: "DELETE" | "BLACKLIST") {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   
   try {

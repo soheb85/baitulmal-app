@@ -1,9 +1,13 @@
-"use server"
+"use server";
 
-import { connectDB } from "@/lib/mongoose"
+import { hasRole } from "@/lib/auth";
+import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 
+const EMPTY = { total: 0, blacklisted: 0, newToday: 0, distributedToday: 0, totalKitsAllTime: 0 };
+
 export async function getDashboardStats() {
+    if (!(await hasRole("USER"))) return EMPTY;
     await connectDB();
 
     try {
@@ -39,6 +43,6 @@ export async function getDashboardStats() {
 
     } catch (error) {
         console.error("Error fetching stats:", error);
-        return { total: 0, blacklisted: 0, newToday: 0, distributedToday: 0, totalKitsAllTime: 0 };
+        return EMPTY;
     }
 }

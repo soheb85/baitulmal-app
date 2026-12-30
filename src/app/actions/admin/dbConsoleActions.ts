@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
-// Import all your models so Mongoose knows about them
-import Beneficiary from "@/models/Beneficiary";
-import User from "@/models/User";
-import WebConfig from "@/models/WebConfig";
+// Loaded only so that mongoose.models knows them. AuditLog comes with the logger
+import "@/models/Beneficiary";
+import "@/models/User";
+import "@/models/WebConfig";
 import { logAction } from "@/lib/logger";
 
 export async function executeRawQuery(
@@ -15,6 +16,7 @@ export async function executeRawQuery(
   filterString: string,
   updateString?: string
 ) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {

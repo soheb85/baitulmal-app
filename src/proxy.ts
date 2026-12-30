@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { SESSION_COOKIE } from "@/constants/session";
 
+// Convenience redirect only: this checks that a cookie exists, not that it is valid.
+// Real checks happen in the server actions and server pages through src/lib/auth.ts.
 export function proxy(request: NextRequest) {
-  const session = request.cookies.get("session_user");
+  const session = request.cookies.get(SESSION_COOKIE);
   const { pathname } = request.nextUrl;
 
   // 1. PUBLIC ROUTE: Dashboard landing

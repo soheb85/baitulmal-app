@@ -1,14 +1,34 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import mongoose from "mongoose";
+import { PAST_CYCLES_COLUMN, YEARS_COLUMN } from "@/constants/backup";
 import { logAction } from "@/lib/logger";
 import { revalidatePath } from "next/cache";
 
+// "2024, 2025" -> [2024, 2025]
+function parseYears(cell: unknown): number[] {
+  if (cell === "None") return [];
+  const years = String(cell).split(",").map(Number);
+  if (!years.every((y) => Number.isInteger(y) && y >= 2000)) throw new Error(`Cannot read "${YEARS_COLUMN}"`);
+  return years;
+}
+
 export async function restoreDatabaseFromExcel(rows: any[]) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
+
+  // Without these columns every new family would start again at 0 rations
+  if (!rows?.length || rows.some((row) => row[YEARS_COLUMN] === undefined || row[PAST_CYCLES_COLUMN] === undefined)) {
+    return {
+      success: false,
+      message: "This backup file is too old or incomplete: it does not contain the ration years. Nothing was restored.",
+    };
+  }
+
   let successCount = 0;
   let errorCount = 0;
   const errors: string[] = [];
@@ -77,6 +97,9 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
           }
         }
 
+        const distributedYears = parseYears(row[YEARS_COLUMN]);
+        const pastCycles: any[] = JSON.parse(row[PAST_CYCLES_COLUMN]);
+
         // 3. MAP THE REST OF THE FIELDS
         const updateData = {
           fullName: row["Full Name"],
@@ -104,6 +127,8 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
 
           familyMembersDetail: familyMembers,
           distributionHistory: historyLogs,
+          distributedYears,
+          pastCycles,
           problems: row["Noted Problems"] !== "None" ? row["Noted Problems"].split(", ") : [],
 
           status: row["Account Status"] || "ACTIVE",
@@ -116,7 +141,9 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
           verificationCycle: {
             startDate: row["Cycle Start Date"] ? new Date(row["Cycle Start Date"]) : new Date(),
             endDate: row["Cycle End Date"] ? new Date(row["Cycle End Date"]) : undefined,
-            isFullyVerified: row["Is Fully Verified?"] === "YES"
+            isFullyVerified: row["Is Fully Verified?"] === "YES",
+            extraYear: row["Extra Year Allowed?"] === "YES",
+            extraYearBy: row["Extra Year Allowed By"] || ""
           },
 
           registerDateManual: row["Manual Registration Date"] ? new Date(row["Manual Registration Date"]) : undefined,
@@ -124,16 +151,20 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
 
         // 4. UPSERT (Update if System ID exists, otherwise Create)
         const sysId = row["System ID"];
-        if (sysId && mongoose.Types.ObjectId.isValid(sysId)) {
-          await Beneficiary.findByIdAndUpdate(sysId, updateData, { upsert: true, setDefaultsOnInsert: true });
-        } else {
-          // Fallback if no System ID: try to match by Aadhaar, or just create
-          await Beneficiary.findOneAndUpdate(
-            { aadharNumber: String(row["Aadhaar Number"]) },
-            updateData,
-            { upsert: true, setDefaultsOnInsert: true }
-          );
+        // Fallback if no System ID: try to match by Aadhaar, or just create
+        const filter =
+          sysId && mongoose.Types.ObjectId.isValid(sysId)
+            ? { _id: sysId }
+            : { aadharNumber: String(row["Aadhaar Number"]) };
+
+        // A ration given after the backup was made must not be erased
+        const existing: any = await Beneficiary.findOne(filter).select("distributedYears").lean();
+        const backupYears = [...distributedYears, ...pastCycles.flatMap((p) => p.distributedYears)];
+        if (existing?.distributedYears?.some((year: number) => !backupYears.includes(year))) {
+          throw new Error("Not restored: this family has taken a ration that is not in the backup.");
         }
+
+        await Beneficiary.findOneAndUpdate(filter, updateData, { upsert: true, setDefaultsOnInsert: true });
 
         successCount++;
       } catch (err: any) {

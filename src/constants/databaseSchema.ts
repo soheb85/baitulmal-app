@@ -56,7 +56,7 @@ export const COLLECTION_SCHEMAS = {
     // Nested Objects (A single object containing fields)
     objects: {
       todayStatus: ["date", "queueDate", "year", "status", "tokenNumber", "tempNote"],
-      verificationCycle: ["startDate", "endDate", "isFullyVerified"],
+      verificationCycle: ["startDate", "endDate", "isFullyVerified", "extraYear", "extraYearBy"],
     },
 
     // Arrays of Objects (Lists containing sub-documents)
@@ -83,7 +83,7 @@ export const COLLECTION_SCHEMAS = {
         "status",
         "tokenNumber"
       ],
-      // 🌟 NEW: Added the pastCycles archive structure here
+      // Earlier cycles
       pastCycles: [
         "_id",
         "startDate",
@@ -93,7 +93,7 @@ export const COLLECTION_SCHEMAS = {
     },
   },
 
-  // --- NEWly UPDATED: DAILY CHALLANS SCHEMA ---
+  // --- Daily challans ---
   dailychallans: {
     flatFields: [
       "_id", 
@@ -120,6 +120,7 @@ export const COLLECTION_SCHEMAS = {
       "submittedAt",
       "approvedBy",  
       "approvedAt", 
+      "notes",
       "adminNotes",
       "createdAt",
       "updatedAt"

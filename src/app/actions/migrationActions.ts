@@ -76,7 +76,7 @@ export async function deleteBackup(backupCollectionName: string) {
 }
 
 /**
- * 🌟 SMART DYNAMIC MIGRATION ENGINE 🌟
+ * Sets or removes one field in every record of a collection
  */
 export async function executeDynamicMigration(formData: {
   collectionName: string;
@@ -140,11 +140,11 @@ export async function executeDynamicMigration(formData: {
       } else if (formData.valueType === "json") {
         try { 
           finalValue = finalValue ? JSON.parse(finalValue) : {}; 
-        } catch (e) { 
+        } catch { 
           throw new Error("Invalid JSON format. Make sure to use double quotes around keys."); 
         }
       } else if (formData.valueType === "date") {
-        // 🌟 NEW: SMART DATE HANDLING 🌟
+        // __NULL__ and __CURRENT__ come from the page
         if (formData.defaultValue === "__NULL__") {
           finalValue = null; // Explicitly set to MongoDB Null
         } else if (formData.defaultValue === "__CURRENT__") {

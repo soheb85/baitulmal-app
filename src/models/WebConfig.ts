@@ -9,6 +9,7 @@ export interface IWebConfig extends Document<string> {
   maintenanceMode: boolean;
   systemAnnouncement: string;
   allowNewRegistrations: boolean;
+  isActive: boolean;
   updatedAt: Date;
 }
 
@@ -16,11 +17,12 @@ const WebConfigSchema = new Schema<IWebConfig>(
   {
     _id: { type: String, default: "GLOBAL_CONFIG" },
     isQueueOpen: { type: Boolean, default: true },
-    maxDailyTokens: { type: Number, default: 300 },
+    maxDailyTokens: { type: Number, default: 0, min: 0 }, // 0 = no limit
     activeDistributionYear: { type: Number, default: new Date().getFullYear() },
     maintenanceMode: { type: Boolean, default: false },
     systemAnnouncement: { type: String, default: "" },
     allowNewRegistrations: { type: Boolean, default: true },
+    isActive: { type: Boolean, default: false }, // Set by the first save, see lib/settings.ts
   },
   { timestamps: true }
 );

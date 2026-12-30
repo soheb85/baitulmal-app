@@ -4,62 +4,64 @@
 import { connectDB } from "@/lib/mongoose";
 import User from "@/models/User";
 import bcrypt from "bcryptjs";
-import { cookies } from "next/headers";
+import { randomInt } from "crypto";
+import Session from "@/models/Session";
+import { createSession, destroySession, readSession } from "@/lib/auth";
+import { getSettings } from "@/lib/settings";
 import nodemailer from "nodemailer";
+
+const MAX_LOGIN_ATTEMPTS = 10;
 
 // LOGIN
 export async function loginUser(formData: any) {
-  await connectDB();
   const { username, password } = formData;
+  if (typeof username !== "string" || typeof password !== "string") {
+    return { success: false, message: "Invalid login details" };
+  }
+
+  await connectDB();
 
   const user = await User.findOne({ username });
   if (!user) return { success: false, message: "User not found" };
   if (!user.isApproved) return { success: false, message: "Admin approval pending" };
 
+  // Start a new 15-minute window if the last one is over
+  const now = new Date();
+  await User.updateOne(
+    { _id: user._id, loginWindowEnd: { $not: { $gt: now } } },
+    { $set: { loginAttempts: 0, loginWindowEnd: new Date(now.getTime() + 15 * 60000) } }
+  );
+
+  // Count the attempt before comparing, so parallel guesses cannot get past the limit
+  const allowed = await User.findOneAndUpdate(
+    { _id: user._id, loginAttempts: { $not: { $gte: MAX_LOGIN_ATTEMPTS } } },
+    { $inc: { loginAttempts: 1 } }
+  );
+  if (!allowed) return { success: false, message: "Too many attempts. Please try again in 15 minutes." };
+
   const isMatch = await bcrypt.compare(password, user.password);
   if (!isMatch) return { success: false, message: "Invalid password" };
 
-  // --- CALCULATION ---
-  // 60 seconds * 60 minutes * 6 hours = 21,600 seconds
-  const SIX_HOURS = 60 * 60 * 6;
+  await User.updateOne({ _id: user._id }, { $set: { loginAttempts: 0 } });
 
-  // Set the session cookie (NOW INCLUDES NEW PERMISSIONS)
-  (await cookies()).set("session_user", JSON.stringify({
-    id: user._id,
-    name: user.name,
-    role: user.role,
-    username: user.username,
-    hasCollectionAccess: user.hasCollectionAccess || false,   // <-- ADDED THIS
-    canSubmitCollection: user.canSubmitCollection || false,   // <-- ADDED THIS
-    canApproveCollection: user.canApproveCollection || false  // <-- ADDED THIS
-  }), { 
-    httpOnly: true, 
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax", 
-    maxAge: SIX_HOURS
-  });
+  if (user.role !== "SUPER_ADMIN" && (await getSettings()).maintenanceMode) {
+    return { success: false, message: "The app is closed for maintenance. Please try again later." };
+  }
+
+  await createSession(String(user._id));
 
   return { success: true };
 }
 
 // LOGOUT
 export async function logoutUser() {
-  (await cookies()).delete("session_user");
+  await destroySession();
 }
 
 // CHECK SESSION
 export async function getSession() {
-  const session = (await cookies()).get("session_user")?.value;
-  // console.log("Session Cookie Value:", session); // Debugging line
-  return session ? JSON.parse(session) : null;
+  return readSession();
 }
-
-export async function checkAvailability(type: "username" | "email", value: string) {
-  await connectDB();
-  const exists = await User.findOne({ [type]: value }).select("_id").lean();
-  return { available: !exists };
-}
-
 
 // 1. Email Transporter Configuration
 const transporter = nodemailer.createTransport({
@@ -70,8 +72,12 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+const MAX_PIN_ATTEMPTS = 5;
+
 // 2. Request Password Reset (Updated with Email)
 export async function requestPasswordReset(username: string) {
+  if (typeof username !== "string") return { success: false, message: "Invalid request." };
+
   await connectDB();
   const user = await User.findOne({ username });
   
@@ -79,8 +85,16 @@ export async function requestPasswordReset(username: string) {
     return { success: false, message: "User or registered email not found." };
   }
 
+  // Asking for a new PIN must not hand out fresh guesses, so the count carries over
+  // until the previous PIN has expired.
+  const windowOpen = user.resetTokenExpiry && user.resetTokenExpiry > new Date();
+  if (windowOpen && user.resetAttempts >= MAX_PIN_ATTEMPTS) {
+    return { success: false, message: "Too many wrong PINs. Please try again in 15 minutes." };
+  }
+  if (!windowOpen) user.resetAttempts = 0;
+
   // Generate 6-digit PIN
-  const pin = Math.floor(100000 + Math.random() * 900000).toString();
+  const pin = randomInt(100000, 1000000).toString();
   
   user.resetToken = pin;
   user.resetTokenExpiry = new Date(Date.now() + 15 * 60000); // 15 Minute expiry
@@ -115,16 +129,30 @@ export async function requestPasswordReset(username: string) {
 
 // 3. Complete Password Reset
 export async function resetPassword(formData: any) {
-  await connectDB();
   const { username, pin, newPassword } = formData;
+  if (![username, pin, newPassword].every((v) => typeof v === "string")) {
+    return { success: false, message: "Invalid request." };
+  }
+  if (newPassword.length < 6) {
+    return { success: false, message: "Password must be at least 6 characters." };
+  }
 
-  const user = await User.findOne({ 
-    username, 
-    resetToken: pin,
-    resetTokenExpiry: { $gt: new Date() } 
-  });
+  await connectDB();
 
-  if (!user) return { success: false, message: "Invalid or expired PIN" };
+  // Count the attempt before comparing, in one database step, so parallel guesses
+  // cannot get past the limit.
+  const user = await User.findOneAndUpdate(
+    {
+      username,
+      resetToken: { $ne: null },
+      resetTokenExpiry: { $gt: new Date() },
+      resetAttempts: { $not: { $gte: MAX_PIN_ATTEMPTS } },
+    },
+    { $inc: { resetAttempts: 1 } },
+    { returnDocument: "after" }
+  );
+
+  if (!user || user.resetToken !== pin) return { success: false, message: "Invalid or expired PIN" };
 
   // Hash new password
   const salt = await bcrypt.genSalt(10);
@@ -133,7 +161,10 @@ export async function resetPassword(formData: any) {
   // Clear token
   user.resetToken = null;
   user.resetTokenExpiry = null;
+  user.resetAttempts = 0;
+  user.loginAttempts = 0;
   
   await user.save();
+  await Session.deleteMany({ userId: user._id }); // Log out every device
   return { success: true, message: "Password updated successfully!" };
 }

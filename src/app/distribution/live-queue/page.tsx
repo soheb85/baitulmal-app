@@ -3,31 +3,25 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useCallback } from "react";
-import {
-  getLiveQueue,
-  markDistributed,
-} from "@/app/actions/distributionActions";
-import {
-  Loader2,
-  CheckCircle2,
-  RefreshCw,
-  User,
-  Phone,
-  MapPin,
-  ArrowLeft,
-  CreditCard,
-  ExternalLink,
-  Clock,
-  Briefcase,
-  IndianRupee,
-  Search,
-} from "lucide-react";
+import { ChevronRight, Clock, FileText, Loader2, PackageCheck, RefreshCw, Search, Users } from "lucide-react";
+import { getLiveQueue, markDistributed } from "@/app/actions/distributionActions";
+import { getStock } from "@/app/actions/inventoryActions";
+import Button from "@/components/ui/Button";
+import DetailRow from "@/components/ui/DetailRow";
+import EmptyState from "@/components/ui/EmptyState";
+import { showMessage } from "@/components/ui/Feedback";
+import IconButton from "@/components/ui/IconButton";
+import ListSkeleton from "@/components/ui/ListSkeleton";
+import Modal from "@/components/ui/Modal";
+import NavigationLoader from "@/components/ui/NavigationLoader";
+import PageBody from "@/components/ui/PageBody";
+import PageHeader from "@/components/ui/PageHeader";
+import Pagination from "@/components/ui/Pagination";
+import TextField from "@/components/ui/TextField";
+import { formatAadhaar, formatRupees } from "@/lib/format";
+import { getPageCount } from "@/lib/pagination";
 
-// --- Helper to format Aadhaar (1234 5678 9012) ---
-const formatAadhaar = (num: string) => {
-  if (!num) return "N/A";
-  return num.toString().replace(/(\d{4})(?=\d)/g, "$1 ");
-};
+const PAGE_SIZE = 24;
 
 export default function LiveQueuePage() {
   const [queue, setQueue] = useState<any[]>([]);
@@ -37,12 +31,14 @@ export default function LiveQueuePage() {
   const [processing, setProcessing] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   
-  // NEW: State to track which specific profile button was clicked
+  // State to track which specific profile button was clicked
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
 
   const [selectedPerson, setSelectedPerson] = useState<any>(null);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [stock, setStock] = useState<number | null>(null);
 
   const router = useRouter();
 
@@ -51,7 +47,7 @@ export default function LiveQueuePage() {
     router.push("/");
   };
 
-  // NEW: Function to handle viewing profile with a loading state
+  // Function to handle viewing profile with a loading state
   const handleViewProfile = (personId: string) => {
     setViewingProfileId(personId);
     router.push(`/beneficiaries/${personId}?returnTo=/distribution/live-queue`);
@@ -81,6 +77,7 @@ export default function LiveQueuePage() {
     };
 
     loadQueue();
+    getStock().then((count) => mounted && setStock(count));
 
     const interval = setInterval(() => {
       if (mounted) fetchQueue(true);
@@ -113,275 +110,179 @@ export default function LiveQueuePage() {
 
     if (res.success) {
       setShowConfirm(false);
-      setShowSuccess(true);
+      showMessage(`Token #${selectedPerson.todayStatus?.tokenNumber} completed: ${selectedPerson.fullName}`, "success");
 
       setQueue((prev) => prev.filter((p) => p._id !== selectedPerson._id));
-      setDistributedCount((prev) => prev + 1); 
+      setDistributedCount((prev) => prev + 1);
+      getStock().then(setStock);
     } else {
-      alert(res.message);
+      setShowConfirm(false);
+      fetchQueue(true); // Another phone may have served them already
+      showMessage(res.message);
     }
 
     setProcessing(false);
   };
 
-  if (isNavigating) {
-    return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 flex flex-col items-center justify-center animate-in fade-in zoom-in-95">
-        <Loader2 className="w-12 h-12 text-purple-600 animate-spin mb-4" />
-        <p className="text-gray-500 font-bold animate-pulse">
-          Returning to Dashboard...
-        </p>
-      </div>
-    );
-  }
+  if (isNavigating) return <NavigationLoader message="Returning to Dashboard..." />;
+
+  const search = query.trim().toLowerCase();
+  const visible = queue.filter(
+    (person) =>
+      !search ||
+      String(person.todayStatus?.tokenNumber) === search.replace("#", "") ||
+      person.fullName.toLowerCase().includes(search) ||
+      (search.length >= 4 && person.mobileNumber?.includes(search))
+  );
+  // Families leave the queue all the time, so the chosen page may no longer exist
+  const currentPage = Math.min(page, getPageCount(visible.length, PAGE_SIZE));
+  const shown = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
-    // FIX 1: overflow-x-hidden on the root container
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 font-outfit px-3 pb-24 w-full overflow-x-hidden">
-      {/* HEADER */}
-      <div className="sticky top-0 z-20 bg-gray-50/95 dark:bg-gray-950/95 backdrop-blur-xl py-3 mb-4 flex justify-between items-center w-full min-w-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={handleBack}
-            className="p-2.5 bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 active:scale-95 transition shrink-0"
-          >
-            <ArrowLeft className="w-5 h-5 text-gray-700 dark:text-gray-300" />
-          </button>
-
-          <div className="min-w-0">
-            <h1 className="text-xl font-black text-purple-600 leading-none truncate">Station 2</h1>
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest truncate">Ration Queue</p>
-          </div>
-        </div>
-
-        <button
+    <div className="w-full">
+      <PageHeader title="Ration Queue" subtitle="Station 2: Distribution" onBack={handleBack}>
+        <IconButton
+          icon={RefreshCw}
+          label="Refresh queue"
           onClick={() => fetchQueue(false)}
-          className="p-3 bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 active:scale-95 transition-transform shrink-0"
-        >
-          <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin text-purple-500" : "text-gray-600 dark:text-gray-300"}`} />
-        </button>
-      </div>
+          className={loading ? "[&>svg]:animate-spin" : ""}
+        />
+      </PageHeader>
 
-      {/* STATS */}
-      <div className="grid grid-cols-2 gap-3 mb-5 w-full">
-        <div className="bg-white dark:bg-gray-900 rounded-xl p-4 border border-gray-100 dark:border-gray-800 text-center shadow-sm min-w-0">
-          <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mb-1 truncate">In Queue</p>
-          <p className="text-3xl font-black text-purple-600 truncate">{queue.length}</p>
-        </div>
+      <PageBody>
+        <dl className="grid grid-cols-3 rounded-2xl bg-green-900 text-white text-center divide-x divide-white/15 star-pattern">
+          {[
+            { label: "In Queue", value: queue.length },
+            { label: "Distributed", value: distributedCount },
+            { label: "Kits in stock", value: stock ?? "..." },
+          ].map((figure) => (
+            <div key={figure.label} className="flex flex-col-reverse px-2 py-5 border-white/15 dark:border-white/15">
+              <dt className="mt-1.5 text-sm sm:text-base text-green-100">{figure.label}</dt>
+              <dd className="text-4xl font-bold leading-none tabular-nums">{figure.value}</dd>
+            </div>
+          ))}
+        </dl>
 
-        <div className="bg-white dark:bg-gray-900 rounded-xl p-4 border border-gray-100 dark:border-gray-800 text-center shadow-sm min-w-0">
-          <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mb-1 truncate">Distributed</p>
-          <p className="text-3xl font-black text-green-600 truncate">
-            {distributedCount}
-          </p>
-        </div>
-      </div>
+        {queue.length > 0 && (
+          <TextField
+            label="Find a family in the queue"
+            icon={Search}
+            placeholder="Token number, name or mobile"
+            enterKeyHint="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+          />
+        )}
 
-      {/* QUEUE LIST */}
-      {loading && queue.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-32 opacity-50 w-full">
-          <Loader2 className="w-10 h-10 animate-spin text-purple-500 mb-4" />
-          <p className="font-bold text-gray-500 truncate">Loading queue...</p>
-        </div>
-      ) : queue.length === 0 ? (
-        <div className="flex flex-col items-center py-32 opacity-50 w-full">
-          <User className="w-16 h-16 mb-4 text-gray-300 dark:text-gray-700" />
-          <p className="text-lg font-bold text-gray-500 truncate">Queue is empty</p>
-        </div>
-      ) : (
-        <div className="space-y-4 w-full min-w-0">
-          {queue.map((person) => {
-            const displayNote = person.todayStatus?.tempNote || "Excel Row: 452 (Test)";
-            // FIX 2: min-w-0 on the card wrapper
+        {queue.length === 0 && loading && <ListSkeleton rows={3} />}
+        {queue.length === 0 && !loading && (
+          <EmptyState icon={Users} title="Queue is empty">
+            Families appear here as soon as Station 1 gives them a token.
+          </EmptyState>
+        )}
+        {queue.length > 0 && visible.length === 0 && (
+          <EmptyState icon={Search} title="Not in the queue">
+            No waiting family matches &quot;{query}&quot;.
+          </EmptyState>
+        )}
+
+        <ul className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {shown.map((person) => {
+            const isNext = person._id === queue[0]?._id;
             return (
-            <div
-              key={person._id}
-              className="relative bg-white dark:bg-gray-900 p-5 rounded-3xl border border-gray-100 dark:border-gray-800 shadow-md animate-in slide-in-from-right-4 duration-300 w-full min-w-0"
-            >
-              {/* Overnight Indicator */}
-              {isFromYesterday(person.todayStatus.date) && (
-                <div className="absolute -top-3 left-6 bg-orange-500 text-white px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter flex items-center gap-1 shadow-lg z-10">
-                  <Clock className="w-3 h-3 shrink-0" /> <span className="truncate">Waiting Since Yesterday</span>
-                </div>
-              )}
-
-              {/* --- FIXED HEADER --- */}
-              <div className="flex justify-between items-start mb-5 gap-3 w-full min-w-0">
-                <div className="flex-1 min-w-0">
-                  {/* FIX 3: break-all line-clamp-2 on Name */}
-                  <h2 className="text-xl font-black text-gray-900 dark:text-white leading-tight break-all max-w-full line-clamp-2">
-                    {person.fullName}
-                  </h2>
-                  <div className="flex items-start gap-1.5 text-gray-500 text-xs mt-1 w-full min-w-0">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    {/* FIX 4: break-all on Address */}
-                    <span className="line-clamp-2 leading-snug break-all min-w-0 flex-1">
+              <li
+                key={person._id}
+                className={`flex flex-col p-4 bg-white dark:bg-gray-900 border rounded-2xl animate-in fade-in ${
+                  isNext ? "border-green-600 dark:border-green-600 ring-2 ring-green-600/20" : "border-gray-200 dark:border-gray-800"
+                }`}
+              >
+                <div className="flex items-start gap-4">
+                  <div
+                    className={`min-w-20 px-3 py-2 rounded-xl text-center ${
+                      isNext ? "bg-green-700 text-white" : "bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white"
+                    }`}
+                  >
+                    <p className="text-sm">{isNext ? "Next" : "Token"}</p>
+                    <p className="text-4xl font-bold leading-tight tabular-nums">{person.todayStatus?.tokenNumber}</p>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h2 className="text-lg font-bold leading-snug text-gray-900 dark:text-white break-words line-clamp-2">
+                      {person.fullName}
+                    </h2>
+                    <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400 break-words line-clamp-2">
                       {person.currentAddress}
-                    </span>
+                    </p>
                   </div>
                 </div>
 
-                <div className="bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 px-3 py-1.5 rounded-2xl flex flex-col items-center justify-center shrink-0 border border-purple-200 dark:border-purple-800">
-                  <span className="text-[9px] font-black uppercase tracking-widest opacity-70">Token</span>
-                  <span className="font-black text-2xl leading-none">#{person.todayStatus?.tokenNumber}</span>
-                </div>
-              </div>
+                {isFromYesterday(person.todayStatus.date) && (
+                  <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-orange-700 dark:text-orange-400">
+                    <Clock className="w-4 h-4 shrink-0" /> Waiting Since Yesterday
+                  </p>
+                )}
+                {person.todayStatus?.tempNote && (
+                  <p className="mt-3 flex items-start gap-2 px-3 py-2 rounded-xl text-base font-semibold bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200">
+                    <FileText className="w-5 h-5 mt-0.5 shrink-0" />
+                    <span className="min-w-0 break-words">{person.todayStatus.tempNote}</span>
+                  </p>
+                )}
 
-              {/* USE THE TEST VARIABLE HERE */}
-       {displayNote && (
-          <div className="mb-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 p-3 rounded-2xl flex items-center gap-3 animate-pulse">
-            <div className="bg-amber-500 text-white p-1.5 rounded-lg shrink-0">
-              <Search className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest leading-none mb-1">Notes</p>
-              <p className="text-sm font-black text-amber-900 dark:text-amber-100 truncate">
-                {displayNote}
-              </p>
-            </div>
-          </div>
-       )}
+                <dl className="my-4 divide-y divide-gray-100 dark:divide-gray-800">
+                  <DetailRow label="Aadhaar">{formatAadhaar(person.aadharNumber)}</DetailRow>
+                  <DetailRow label="Mobile">{person.mobileNumber}</DetailRow>
+                  <DetailRow label="Work">{person.isEarning ? person.occupation : "No income"}</DetailRow>
+                  <DetailRow label="Family income">{formatRupees(person.totalFamilyIncome)} / month</DetailRow>
+                </dl>
 
-              {/* Economic Status Grid */}
-              <div className="grid grid-cols-2 gap-2 mb-4 w-full min-w-0">
-                  <div className="bg-gray-50 dark:bg-gray-800/50 p-2 rounded-xl border border-gray-100 dark:border-gray-800 flex items-center gap-2 min-w-0">
-                    <Briefcase className="w-3 h-3 text-gray-400 shrink-0" />
-                    <span className="text-[10px] font-bold text-gray-600 dark:text-gray-300 truncate">{person.isEarning ? person.occupation : "No Income"}</span>
-                  </div>
-                  <div className="bg-green-50/50 dark:bg-green-900/10 p-2 rounded-xl border border-green-100 dark:border-green-900/20 flex items-center gap-2 min-w-0">
-                    <IndianRupee className="w-3 h-3 text-green-600 shrink-0" />
-                    <span className="text-[10px] font-bold text-green-700 dark:text-green-400 truncate">₹{person.totalFamilyIncome}/Mo</span>
-                  </div>
-               </div>
-
-              {/* DETAILS */}
-              <div className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-2xl space-y-3 mb-5 border border-gray-100 dark:border-gray-800 w-full min-w-0">
-                <div className="flex justify-between items-center gap-3 w-full min-w-0">
-                  <span className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase tracking-wider shrink-0">
-                    <CreditCard className="w-4 h-4 shrink-0" />
-                    Aadhaar
-                  </span>
-                  <span className="font-mono text-sm font-bold text-gray-900 dark:text-gray-100 truncate">
-                    {formatAadhaar(person.aadharNumber)}
-                  </span>
-                </div>
-                
-                <div className="h-px bg-gray-200 dark:bg-gray-700 w-full" />
-
-                <div className="flex justify-between items-center gap-3 w-full min-w-0">
-                  <span className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase tracking-wider shrink-0">
-                    <Phone className="w-4 h-4 text-blue-500 shrink-0" />
-                    Mobile
-                  </span>
-                  <span className="font-bold text-gray-900 dark:text-gray-100 truncate">{person.mobileNumber}</span>
-                </div>   
-              </div>
-
-              {/* ACTIONS */}
-              <div className="space-y-3 w-full">
-                <button
-                  onClick={() => handleDistribute(person)}
-                  className="w-full bg-green-600 hover:bg-green-700 text-white py-4 rounded-2xl font-black flex items-center justify-center gap-2 active:scale-95 transition-transform shadow-lg shadow-green-200 dark:shadow-none text-lg min-w-0"
-                >
-                  <CheckCircle2 className="w-6 h-6 shrink-0" />
-                  <span className="truncate">MARK GIVEN</span>
-                </button>
-
+                <Button icon={PackageCheck} className="mt-auto min-h-14 text-lg" onClick={() => handleDistribute(person)}>
+                  Mark Given
+                </Button>
                 <button
                   onClick={() => handleViewProfile(person._id)}
                   disabled={viewingProfileId === person._id}
-                  className="flex items-center justify-center gap-2 w-full py-2 text-sm font-bold text-gray-400 hover:text-purple-600 transition-colors disabled:opacity-50 min-w-0"
+                  className="w-full min-h-11 mt-1 -mb-2 flex items-center justify-center gap-1 text-base font-medium text-gray-600 dark:text-gray-300 disabled:opacity-50"
                 >
                   {viewingProfileId === person._id ? (
                     <>
-                      <span className="truncate">Opening Profile</span> <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      Opening Profile <Loader2 className="w-4 h-4 animate-spin" />
                     </>
                   ) : (
                     <>
-                      <span className="truncate">View Full Profile</span> <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      View Full Profile <ChevronRight className="w-4 h-4" />
                     </>
                   )}
                 </button>
-              </div>
-            </div>
+              </li>
             );
           })}
+        </ul>
+        {visible.length > PAGE_SIZE && (
+          <Pagination page={currentPage} pageSize={PAGE_SIZE} total={visible.length} onPageChange={setPage} />
+        )}
+      </PageBody>
+
+      <Modal open={showConfirm} onClose={() => !processing && setShowConfirm(false)} label="Confirm Distribution">
+        <h2 className="text-xl font-bold text-center">Confirm Distribution</h2>
+        <p className="mt-3 text-center text-5xl font-bold tabular-nums text-green-700 dark:text-green-400">
+          <span className="sr-only">Token </span>#{selectedPerson?.todayStatus?.tokenNumber}
+        </p>
+        <dl className="my-5 divide-y divide-gray-100 dark:divide-gray-800">
+          <DetailRow label="Name">{selectedPerson?.fullName}</DetailRow>
+          <DetailRow label="Aadhaar">{formatAadhaar(selectedPerson?.aadharNumber)}</DetailRow>
+          <DetailRow label="Mobile">{selectedPerson?.mobileNumber}</DetailRow>
+        </dl>
+        <div className="grid grid-cols-2 gap-3">
+          <Button variant="secondary" disabled={processing} onClick={() => setShowConfirm(false)}>
+            Cancel
+          </Button>
+          <Button loading={processing} onClick={confirmDistribution}>
+            Confirm
+          </Button>
         </div>
-      )}
-
-      {/* CONFIRM MODAL */}
-      {showConfirm && selectedPerson && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white dark:bg-gray-900 rounded-[2rem] p-6 w-full max-w-sm space-y-6 shadow-2xl animate-in zoom-in-95 duration-200 min-w-0">
-            <h2 className="font-black text-xl text-center text-gray-900 dark:text-white truncate">
-              Confirm Distribution
-            </h2>
-
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4 text-sm space-y-3 border border-gray-100 dark:border-gray-700 w-full min-w-0">
-              <div className="flex justify-between border-b border-gray-200 dark:border-gray-700 pb-2 gap-3 w-full min-w-0">
-                <span className="text-gray-500 font-bold shrink-0">Token</span>
-                <span className="font-black text-purple-600 text-lg leading-none truncate">#{selectedPerson.todayStatus?.tokenNumber}</span>
-              </div>
-              {/* FIX 5: break-all inside Modal */}
-              <div className="flex justify-between gap-3 w-full min-w-0 items-start">
-                <span className="text-gray-500 font-bold shrink-0 mt-0.5">Name</span>
-                <span className="font-bold text-right dark:text-white min-w-0 break-all max-w-[70%]">{selectedPerson.fullName}</span>
-              </div>
-              <div className="flex justify-between gap-3 w-full min-w-0 items-center">
-                <span className="text-gray-500 font-bold shrink-0">Aadhar</span>
-                <span className="font-bold font-mono text-right dark:text-white truncate">{formatAadhaar(selectedPerson.aadharNumber)}</span>
-              </div>
-              <div className="flex justify-between gap-3 w-full min-w-0 items-center">
-                <span className="text-gray-500 font-bold shrink-0">Mobile</span>
-                <span className="font-bold font-mono text-right dark:text-white truncate">{selectedPerson.mobileNumber}</span>
-              </div>
-            </div>
-
-            <div className="flex gap-3 w-full">
-              <button
-                onClick={() => setShowConfirm(false)}
-                disabled={processing}
-                className="flex-1 py-3.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 font-bold rounded-xl active:scale-95 transition-transform border border-gray-200 dark:border-gray-700 min-w-0"
-              >
-                <span className="truncate">Cancel</span>
-              </button>
-              <button
-                onClick={confirmDistribution}
-                disabled={processing}
-                className="flex-1 py-3.5 bg-green-600 text-white font-black rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform shadow-md min-w-0"
-              >
-                {processing ? <Loader2 className="animate-spin w-5 h-5 shrink-0" /> : <span className="truncate">Confirm</span>}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SUCCESS MODAL */}
-      {showSuccess && selectedPerson && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white dark:bg-gray-900 rounded-[2rem] p-8 w-full max-w-sm text-center space-y-4 shadow-2xl animate-in zoom-in-90 duration-300 border-4 border-green-500 min-w-0">
-            <div className="w-20 h-20 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-2 shrink-0">
-                <CheckCircle2 className="w-10 h-10 text-green-500 shrink-0" />
-            </div>
-
-            <h2 className="font-black text-2xl text-gray-900 dark:text-white truncate">Success!</h2>
-            
-            <div className="text-gray-500 w-full min-w-0">
-                {/* FIX 6: break-all on success name */}
-                <p className="font-bold text-gray-800 dark:text-gray-200 break-all line-clamp-2 max-w-full">{selectedPerson.fullName}</p>
-                <p className="text-sm mt-1 font-bold truncate">Token #{selectedPerson.todayStatus?.tokenNumber} completed.</p>
-            </div>
-
-            <button
-              onClick={() => setShowSuccess(false)}
-              className="w-full py-4 mt-2 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-black rounded-2xl active:scale-95 transition-transform shadow-md min-w-0"
-            >
-              <span className="truncate">Continue Next</span>
-            </button>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

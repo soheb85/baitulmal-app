@@ -1,24 +1,24 @@
 import RegisterForm from "@/components/forms/RegisterForm";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import RegistrationClosed from "@/components/forms/RegistrationClosed";
+import { hasRole } from "@/lib/auth";
+import { getSettings } from "@/lib/settings";
 
-export default function RegisterPage() {
-  return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 px-6 pt-8">
-      
-      {/* Header with Back Button */}
-      <div className="flex items-center gap-4 mb-6">
-        <Link href="/" className="p-2 bg-white dark:bg-gray-900 rounded-full shadow-sm">
-           <ArrowLeft className="w-5 h-5 text-gray-600 dark:text-gray-300" />
-        </Link>
-        <h1 className="font-outfit text-2xl font-bold text-gray-900 dark:text-gray-100">
-          New Registration
-        </h1>
-      </div>
+// Fills in what was typed in master search: a mobile number, an Aadhaar number or a name
+function getInitialData(typed: string | string[] | undefined) {
+  if (typeof typed !== "string" || !typed.trim()) return undefined;
+  if (/[^\d\s-]/.test(typed)) return { fullName: typed.trim() };
+  const digits = typed.replace(/\D/g, "");
+  return digits.length > 10 ? { aadharNumber: digits.slice(0, 12) } : { mobileNumber: digits };
+}
 
-      {/* The Form Component */}
-      <RegisterForm />
-      
-    </div>
-  );
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ auto?: string | string[] }>;
+}) {
+  // First, so the page is built per request: at build time there is no database
+  const { auto } = await searchParams;
+  if (!(await getSettings()).allowNewRegistrations && !(await hasRole("ADMIN"))) return <RegistrationClosed />;
+
+  return <RegisterForm initialData={getInitialData(auto)} />;
 }

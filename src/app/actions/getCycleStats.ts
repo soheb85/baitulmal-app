@@ -1,10 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 
+const EMPTY = { year1: 0, year2: 0, year3: 0, newlyVerified: 0 };
+
 export async function getCycleStats() {
+  if (!(await hasRole("USER"))) return { success: false, stats: EMPTY };
   await connectDB();
 
   try {
@@ -27,7 +31,7 @@ export async function getCycleStats() {
     });
 
     return { success: true, stats };
-  } catch (error) {
-    return { success: false, stats: { year1: 0, year2: 0, year3: 0, newlyVerified: 0 } };
+  } catch {
+    return { success: false, stats: EMPTY };
   }
 }

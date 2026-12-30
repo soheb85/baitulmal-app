@@ -1,24 +1,29 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { canUseExtraYear, getCycleEnd, getExtraYearEnd, needsReverification } from "@/lib/cycle";
+import { getQueueDate, hasLiveToken } from "@/lib/queue";
+import { hasRole, NOT_ALLOWED, readSession } from "@/lib/auth";
+import { getSettings } from "@/lib/settings";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary, { Counter } from "@/models/Beneficiary"; 
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/logger"; 
 import Inventory from "@/models/Inventory";
 
-const currentYear = new Date().getFullYear();
-
 // --- ACTION 1: Check-In (Verification Station) ---
 export async function checkInBeneficiary(id: string, tempNote?: string) {
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   const now = new Date();
+  const currentYear = now.getFullYear();
   
-  // Create a YYYY-MM-DD string to track the "Distribution Day"
-  // This allows tokens to persist if the work continues past midnight
-  const queueDateString = now.toISOString().split("T")[0]; 
+  const queueDateString = getQueueDate();
 
   try {
+    const { isQueueOpen, maxDailyTokens } = await getSettings();
+    if (!isQueueOpen) return { success: false, message: "Check-in is closed at the moment." };
+
     const person = await Beneficiary.findById(id);
     if (!person) return { success: false, message: "User not found" };
 
@@ -30,18 +35,7 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
       };
     }
 
-    // 2. Verify 3-Year Cycle Expiry
-    if (person.verificationCycle?.endDate) {
-      const expiryDate = new Date(person.verificationCycle.endDate);
-      if (now > expiryDate) {
-        return {
-          success: false,
-          message: "Verification Cycle Expired. Please perform full re-verification.",
-        };
-      }
-    }
-
-    // 3. Annual Check (Has this person already taken ration this Ramadan/Year?)
+    // 2. Annual Check (Has this person already taken ration this Ramadan/Year?)
     if (person.distributedYears?.includes(currentYear)) {
       return {
         success: false,
@@ -49,9 +43,16 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
       };
     }
 
-    // 4. Robust Queue Check (Handles overnight rollovers)
-    // If they have an active token from ANY date, don't let them check in again
-    if (person.todayStatus && person.todayStatus.status === "CHECKED_IN") {
+    // 3. Cycle Check: dates over, or all rations of this verification taken
+    if (needsReverification(person)) {
+      return {
+        success: false,
+        message: "Verification Cycle Completed. Please perform full re-verification.",
+      };
+    }
+
+    // 4. Queue Check: one token per day. An unserved token from an earlier day is replaced.
+    if (hasLiveToken(person.todayStatus)) {
       return {
         success: false,
         message: `Already in Queue! Token #${person.todayStatus.tokenNumber}`,
@@ -59,15 +60,20 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
     }
 
     // 5. ATOMIC TOKEN GENERATION (Prevents Duplicate Tokens)
+    const counterId = `tokens-${queueDateString}`;
+    await Counter.updateOne({ _id: counterId }, { $setOnInsert: { seq: 0 } }, { upsert: true });
+    // The limit is part of the filter, so two phones cannot both take the last token
     const counter = await Counter.findOneAndUpdate(
-      { _id: `tokens-${queueDateString}` },
+      { _id: counterId, ...(maxDailyTokens > 0 && { seq: { $lt: maxDailyTokens } }) },
       { $inc: { seq: 1 } },
-      { upsert: true, new: true } 
+      { new: true }
     );
+    if (!counter) return { success: false, message: `Today's limit of ${maxDailyTokens} tokens is reached.` };
 
     const newTokenNumber = counter.seq;
 
     // 6. Update Status
+    const oldToken = person.todayStatus?.status === "CHECKED_IN" ? person.todayStatus.tokenNumber : null;
     person.todayStatus = {
       date: now,
       queueDate: queueDateString,
@@ -84,7 +90,7 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
         await logAction(
           "CHECK_IN",
           person.fullName,
-          `Verified and issued Token #${newTokenNumber}`
+          `Verified and issued Token #${newTokenNumber}${oldToken ? `, replacing unserved Token #${oldToken} from an earlier day` : ""}`
         );
     } catch (e) {
         console.error("Logger Failed for CHECK_IN:", e);
@@ -101,31 +107,37 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
 
 // --- ACTION 2: Mark Distributed (Counter Station) ---
 export async function markDistributed(id: string) {
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
+    const currentYear = new Date().getFullYear();
     const beneficiary = await Beneficiary.findById(id);
     if (!beneficiary) return { success: false, message: "Not found" };
 
-    // 1. Add to permanent history
-    beneficiary.distributionHistory.push({
-      date: new Date(),
-      year: currentYear,
-      status: "COLLECTED",
-      tokenNumber: beneficiary.todayStatus?.tokenNumber
-    });
-
-    // 2. Add to annual distributed years array
-    if (!beneficiary.distributedYears.includes(currentYear)) {
-      beneficiary.distributedYears.push(currentYear);
+    // Check and save in one database step, so two phones confirming the same family
+    // cannot both succeed
+    const tokenNumber = beneficiary.todayStatus?.tokenNumber;
+    const given = await Beneficiary.findOneAndUpdate(
+      {
+        _id: id,
+        "todayStatus.status": "CHECKED_IN",
+        "todayStatus.tokenNumber": tokenNumber,
+        distributedYears: { $ne: currentYear },
+      },
+      {
+        $push: {
+          distributionHistory: { date: new Date(), year: currentYear, status: "COLLECTED", tokenNumber },
+          distributedYears: currentYear,
+        },
+        $set: { "todayStatus.status": "COLLECTED" }, // Removes them from Live Queue
+      }
+    );
+    if (!given) {
+      return { success: false, message: "Ration already given, or this family is not in the queue." };
     }
 
-    // 3. Update current status to COLLECTED (Removes them from Live Queue)
-    beneficiary.todayStatus.status = "COLLECTED";
-
-    await beneficiary.save();
-
-    // 4. Safe Logging for Distribution
+    // Safe Logging for Distribution
     try {
         // If this isn't saving to your DB, you MUST check your Log model enum
         await logAction(
@@ -138,7 +150,7 @@ export async function markDistributed(id: string) {
     }
 
     await Inventory.findOneAndUpdate(
-        { type: "RATION_KIT" },
+        { type: "RATION_KIT", count: { $gt: 0 } },
         { $inc: { count: -1 } }
     );
 
@@ -154,9 +166,10 @@ export async function markDistributed(id: string) {
 
 // --- ACTION 3: Get Live Queue & Stats ---
 export async function getLiveQueue() {
+  if (!(await hasRole("USER"))) return { queue: [], distributedToday: 0 };
   await connectDB();
 
-  const todayQueue = new Date().toISOString().split("T")[0];
+  const todayQueue = getQueueDate();
   // 1. Get the Live Queue (Only people who are CHECKED_IN)
   const queue = await Beneficiary.find({
     "todayStatus.status": "CHECKED_IN",
@@ -183,6 +196,7 @@ export async function getLiveQueue() {
 
 // --- ACTION 4: Renew Cycle ---
 export async function renewVerificationCycle(id: string) {
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
@@ -190,14 +204,9 @@ export async function renewVerificationCycle(id: string) {
     if (!person) return { success: false, message: "User not found" };
 
     const now = new Date();
-    const newExpiry = new Date(now); 
-    
-    // Add 3 Gregorian years
-    newExpiry.setFullYear(newExpiry.getFullYear() + 3);
-    // Subtract 45 days for the Lunar Calendar shift (Ramadan offset)
-    newExpiry.setDate(newExpiry.getDate() - 45);
+    const newExpiry = getCycleEnd(now);
 
-    // 🌟 1. ARCHIVE THE OLD CYCLE BEFORE OVERWRITING 🌟
+    // 1. Keep the old cycle
     if (person.verificationCycle) {
       person.pastCycles.push({
         startDate: person.verificationCycle.startDate,
@@ -206,7 +215,7 @@ export async function renewVerificationCycle(id: string) {
       });
     }
 
-    // 🌟 2. RESET FOR THE NEW CYCLE 🌟
+    // 2. Start the new one
     person.distributedYears = []; // This resets the UI progress bar back to 0
 
     // 3. Set the new active cycle
@@ -236,6 +245,59 @@ export async function renewVerificationCycle(id: string) {
     revalidatePath("/admin/master-search"); // Refresh the master search UI too
 
     return { success: true, message: "Cycle renewed safely! Old record archived." };
+  } catch (error: any) {
+    return { success: false, message: error.message };
+  }
+}
+
+// --- ACTION 5: Allow One More Year (Super Admin) ---
+export async function allowExtraYear(id: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
+  await connectDB();
+
+  try {
+    const session = await readSession();
+    const person = await Beneficiary.findById(id);
+    if (!person) return { success: false, message: "User not found" };
+    if (!person.verificationCycle?.endDate) {
+      return { success: false, message: "This family has no verification cycle." };
+    }
+    if (person.verificationCycle.extraYear) {
+      return { success: false, message: "One more year is already allowed. Please re-verify after that." };
+    }
+
+    if (!canUseExtraYear(person)) {
+      return { success: false, message: "This family has already taken more than 3 rations. Please re-verify." };
+    }
+
+    const newEnd = getExtraYearEnd(person.verificationCycle.endDate);
+    if (newEnd < new Date()) {
+      return { success: false, message: "This cycle ended more than a year ago. Please re-verify the family." };
+    }
+
+    // The filter stops two clicks from adding two years
+    const updated = await Beneficiary.findOneAndUpdate(
+      { _id: id, "verificationCycle.extraYear": { $ne: true } },
+      {
+        $set: {
+          "verificationCycle.extraYear": true,
+          "verificationCycle.extraYearBy": session?.name || "",
+          "verificationCycle.endDate": newEnd,
+        },
+      }
+    );
+    if (!updated) return { success: false, message: "One more year is already allowed." };
+
+    await logAction(
+      "EXTRA_YEAR",
+      person.fullName,
+      `One more year allowed without re-verification. New expiry: ${newEnd.toLocaleDateString("en-IN")}`
+    );
+
+    revalidatePath("/distribution/check-in");
+    revalidatePath(`/beneficiaries/${id}`);
+
+    return { success: true, message: "One more year allowed." };
   } catch (error: any) {
     return { success: false, message: error.message };
   }

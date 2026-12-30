@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { getCycleEnd } from "@/lib/cycle";
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
+import { escapeRegex } from "@/lib/searchQuery";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
@@ -8,10 +11,11 @@ import { logAction } from "@/lib/logger";
 
 // 1. Search specifically for the override tool
 export async function searchForOverride(query: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return [];
   await connectDB();
   if (!query) return [];
 
-  const regex = new RegExp(query, "i");
+  const regex = new RegExp(escapeRegex(query.trim()), "i");
   const results = await Beneficiary.find({
     $or: [
       { fullName: regex },
@@ -25,6 +29,7 @@ export async function searchForOverride(query: string) {
 
 // 2. Override a specific field directly in the database
 export async function overrideField(id: string, fieldPath: string, newValue: any) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
@@ -34,15 +39,10 @@ export async function overrideField(id: string, fieldPath: string, newValue: any
     // Create the update object
     const updateObj: any = { [fieldPath]: newValue };
 
-    // --- NEW: AUTO-CALCULATE END DATE (WITH LUNAR ADJUSTMENT) ---
+    // A new start date also moves the end date
     if (fieldPath === "verificationCycle.startDate" && newValue) {
-      const startDate = new Date(newValue);
-      const endDate = new Date(startDate);
-      
-      endDate.setFullYear(endDate.getFullYear() + 3);
-      endDate.setDate(endDate.getDate() - 45); // Subtract 45 days for Hijri calendar shift
-      
-      updateObj["verificationCycle.endDate"] = endDate;
+      updateObj["verificationCycle.endDate"] = getCycleEnd(newValue);
+      updateObj["verificationCycle.extraYear"] = false;
     }
 
     // $set forces the update, runValidators: false allows bypassing standard rules for Super Admins

@@ -1,18 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 
-export async function getBeneficiaryArrays(identifier: string) {
+export async function getBeneficiaryArrays(id: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
-    const user = await Beneficiary.findOne({
-      $or: [
-        { aadharNumber: identifier }, 
-        { mobileNumber: identifier }, 
-        { fullName: new RegExp(identifier, "i") }
-      ]
-    }).lean();
+    const user = await Beneficiary.findById(id).lean();
 
     if (!user) return { success: false, message: "No beneficiary found." };
 
@@ -24,7 +20,6 @@ export async function getBeneficiaryArrays(identifier: string) {
         _id: plainUser._id,
         fullName: plainUser.fullName,
         aadharNumber: plainUser.aadharNumber,
-        // --- ADDED THESE NEW FIELDS FOR IDENTIFICATION ---
         mobileNumber: plainUser.mobileNumber,
         status: plainUser.status,
         gender: plainUser.gender,
@@ -48,6 +43,7 @@ export async function removeArrayElement(
   matchKey: string,
   matchValue: any
 ) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     let pullQuery = {};
@@ -58,6 +54,10 @@ export async function removeArrayElement(
     } 
     // For Object Arrays: Subdocuments with _id
     else {
+      // Without a value the filter would match, and delete, every entry of the list
+      if (!matchKey || matchValue === undefined || matchValue === null) {
+        return { success: false, message: "This entry has no ID, so it cannot be removed here." };
+      }
       pullQuery = { [arrayName]: { [matchKey]: matchValue } };
     }
 

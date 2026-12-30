@@ -1,11 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
+import { reverificationDueFilter } from "@/lib/cycle";
+import { getFamilyPage, type FamilySort } from "@/lib/familyList";
+import { todayFilter } from "@/lib/queue";
+import { matchesFamily } from "@/lib/searchQuery";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 
 // 1. Fetch Metadata for the Dropdowns
 export async function getFilterMetadata() {
+  if (!(await hasRole("ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const pincodesRaw = await Beneficiary.distinct("currentPincode");
@@ -25,85 +31,66 @@ export async function getFilterMetadata() {
   }
 }
 
-// 2. Fetch Beneficiaries based on applied filters AND search query
+export type ExplorerFilters = {
+  pincode: string;
+  area: string;
+  referencedBy: string;
+  yearCount: string; // "0" to "2", or "3" for three and more
+  gender: string;
+  husbandStatus: string;
+  isEarning: string;
+  housingType: string;
+  status: string;
+  isException: string;
+  hasProblems: string;
+  todayStatus: string;
+  cycle: string; // DUE or VALID
+};
+
+// 2. One page of families for the filters AND the typed text
 export async function fetchFilteredBeneficiaries(
-  filters: {
-    pincode?: string;
-    area?: string;
-    referencedBy?: string;
-    yearCount?: number | null; 
-    gender?: string;
-    husbandStatus?: string;
-    isEarning?: string; 
-    housingType?: string;
-    status?: string;
-    // --- NEW FILTERS ---
-    isException?: string;
-    hasProblems?: string;
-    todayStatus?: string;
-    isFullyVerified?: string;
-  },
-  searchQuery?: string
+  filters: Partial<ExplorerFilters>,
+  searchQuery: string,
+  paging: { page: number; pageSize: number; sort?: FamilySort }
 ) {
+  if (!(await hasRole("ADMIN"))) return { success: false as const, message: NOT_ALLOWED };
   await connectDB();
   try {
-    const query: any = {};
+    const conditions: Record<string, unknown>[] = [];
+    if (searchQuery?.trim()) conditions.push({ $or: matchesFamily(searchQuery) });
 
-    // --- DIRECT SEARCH LOGIC ---
-    if (searchQuery && searchQuery.trim() !== "") {
-      const searchStr = searchQuery.trim();
-      
-      // 1. Escape special characters to prevent regex crashes
-      const escapedSearch = searchStr.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      
-      // 2. Smart Name Match: Split by space so "Khan Ali" matches "Ali Khan"
-      const nameWords = searchStr.split(/\s+/).map(word => ({
-        fullName: { $regex: word.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'), $options: "i" }
-      }));
+    const exact = {
+      currentPincode: filters.pincode,
+      area: filters.area,
+      referencedBy: filters.referencedBy,
+      gender: filters.gender,
+      husbandStatus: filters.husbandStatus,
+      housingType: filters.housingType,
+      status: filters.status,
+    };
+    for (const [field, value] of Object.entries(exact)) if (value) conditions.push({ [field]: String(value) });
 
-      query.$or = [
-        { $and: nameWords }, // Matches all typed words in the name, in any order
-        { aadharNumber: { $regex: escapedSearch, $options: "i" } }, // Allows partial Aadhaar search (e.g., last 4 digits)
-        { mobileNumber: { $regex: escapedSearch, $options: "i" } }, // Allows partial Mobile search
-      ];
+    if (filters.isEarning) conditions.push({ isEarning: filters.isEarning === "true" });
+    // Older records may lack these two, which means "no"
+    if (filters.isException) conditions.push({ isException: filters.isException === "true" ? true : { $ne: true } });
+    if (filters.hasProblems) conditions.push({ "problems.0": { $exists: filters.hasProblems === "true" } });
+
+    if (filters.yearCount) {
+      const years = Number(filters.yearCount);
+      if (years > 0) conditions.push({ [`distributedYears.${years - 1}`]: { $exists: true } });
+      if (years < 3) conditions.push({ [`distributedYears.${years}`]: { $exists: false } });
     }
 
-    // --- FILTER LOGIC ---
-    if (filters.pincode) query.currentPincode = filters.pincode;
-    if (filters.area) query.area = filters.area;
-    if (filters.referencedBy) query.referencedBy = filters.referencedBy;
-    if (filters.gender) query.gender = filters.gender;
-    if (filters.husbandStatus) query.husbandStatus = filters.husbandStatus;
-    if (filters.housingType) query.housingType = filters.housingType;
-    if (filters.status) query.status = filters.status;
-    if (filters.todayStatus) query["todayStatus.status"] = filters.todayStatus;
-    
-    // Booleans
-    if (filters.isEarning === "true") query.isEarning = true;
-    if (filters.isEarning === "false") query.isEarning = false;
-
-    if (filters.isException === "true") query.isException = true;
-    if (filters.isException === "false") query.isException = false;
-
-    if (filters.isFullyVerified === "true") query["verificationCycle.isFullyVerified"] = true;
-    if (filters.isFullyVerified === "false") query["verificationCycle.isFullyVerified"] = false;
-
-    // Array Checks
-    if (filters.hasProblems === "true") query.problems = { $exists: true, $not: { $size: 0 } };
-    if (filters.hasProblems === "false") query.problems = { $size: 0 };
-
-    if (filters.yearCount !== undefined && filters.yearCount !== null) {
-      query.distributedYears = { $size: filters.yearCount };
+    if (filters.todayStatus === "CHECKED_IN" || filters.todayStatus === "COLLECTED") {
+      conditions.push(todayFilter(filters.todayStatus));
     }
+    if (filters.cycle === "DUE") conditions.push(reverificationDueFilter());
+    if (filters.cycle === "VALID") conditions.push({ $nor: [reverificationDueFilter()] });
 
-    // Fetch the data
-    const results = await Beneficiary.find(query)
-      .select("fullName aadharNumber mobileNumber currentPincode area referencedBy distributedYears status gender husbandStatus isEarning totalFamilyIncome housingType isException todayStatus verificationCycle")
-      .limit(5000) // Increased limit to 5000 
-      .lean();
-
-    return { success: true, data: JSON.parse(JSON.stringify(results)) };
-  } catch (error: any) {
-    return { success: false, message: error.message };
+    const list = await getFamilyPage(conditions.length ? { $and: conditions } : {}, paging);
+    return { success: true as const, ...list };
+  } catch (error) {
+    console.error("Smart Explorer error:", error);
+    return { success: false as const, message: "Could not load the families. Please try again." };
   }
 }

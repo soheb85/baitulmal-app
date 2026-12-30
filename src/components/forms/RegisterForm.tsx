@@ -1,997 +1,515 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Home, Pencil, Plus, Save, ShieldCheck, Trash2, UserPlus, Users, X } from "lucide-react";
+import { checkAadharDuplicate } from "@/app/actions/checkAadhar";
 import { registerBeneficiary } from "@/app/actions/registerBeneficiary";
 import { updateBeneficiary } from "@/app/actions/updateBeneficiary";
-import { checkAadharDuplicate } from "@/app/actions/checkAadhar";
-import { useBackNavigation } from "@/hooks/useBackNavigation"; 
+import MemberForm, { type FamilyMember } from "@/components/forms/MemberForm";
+import ActionBar from "@/components/ui/ActionBar";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import DetailRow from "@/components/ui/DetailRow";
+import EmptyState from "@/components/ui/EmptyState";
+import { askConfirm, showMessage } from "@/components/ui/Feedback";
+import { SelectField, SwitchField, TextAreaField } from "@/components/ui/Field";
+import IconButton from "@/components/ui/IconButton";
+import Modal from "@/components/ui/Modal";
 import NavigationLoader from "@/components/ui/NavigationLoader";
-import {
-  Loader2,
-  CheckCircle,
-  AlertTriangle,
-  UserPlus,
-  Trash2,
-  Fingerprint,
-  Smartphone,
-  Home as HomeIcon,
-  ShieldCheck,
-  ChevronRight,
-  Users,
-  X, 
-  GraduationCap, 
-  Briefcase ,
-  QrCode
-} from "lucide-react";
+import Notice from "@/components/ui/Notice";
+import PageBody from "@/components/ui/PageBody";
+import PageHeader from "@/components/ui/PageHeader";
+import Segmented from "@/components/ui/Segmented";
+import TextField from "@/components/ui/TextField";
+import { ALLOWED_PINCODES } from "@/constants/eligibility";
+import { useBackNavigation } from "@/hooks/useBackNavigation";
+import { formatLabel, formatRupees, toOptions } from "@/lib/format";
 
-// --- Types ---
-type FamilyMember = {
-  id: string;
-  name: string;
-  relation: "SON" | "DAUGHTER" | "HUSBAND" | "WIFE" | "FATHER" | "MOTHER";
-  age: string;
-  maritalStatus: "SINGLE" | "MARRIED" | "DIVORCED";
-  livesWithFamily: boolean;
-  
-  isEarning: boolean;
-  occupation: string;
-  monthlyIncome: string;
+const PROBLEM_TAGS = ["Widow", "No Income", "Medical Issue", "Disabled Husband", "Orphans", "Debts", "Large Family", "Rented House"];
+const HUSBAND_STATUSES = toOptions(["ALIVE", "WIDOW", "DISABLED", "ABANDONED", "DIVORCED", "NOT_MARRIED", "OTHERS"]);
+const AREAS = ["Kurla-400024", "Saki Naka-400072", "Bandra-400050"];
+const STEPS = ["Identity", "Home", "Family", "Needs"];
 
-  isStudying: boolean;
-  schoolName: string;
-  classStandard: string;
-  memberNotes: string;
-};
-
-const PROBLEM_TAGS = [
-  "Widow",
-  "No Income",
-  "Medical Issue",
-  "Disabled Husband",
-  "Orphans",
-  "Debts",
-  "Large Family",
-  "Rented House",
-];
-
-const generateUniqueId = () => {
-  return typeof crypto !== "undefined" && crypto.randomUUID
+const generateUniqueId = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : `member-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-};
 
-interface RegisterFormProps {
-  initialData?: any;
-  isEditMode?: boolean;
+const onlyDigits = (value: string, max = 9) => value.replace(/\D/g, "").slice(0, max);
+
+const newMember = (): FamilyMember => ({
+  id: generateUniqueId(),
+  name: "",
+  relation: "SON",
+  age: "",
+  maritalStatus: "SINGLE",
+  livesWithFamily: true,
+  isEarning: false,
+  occupation: "",
+  monthlyIncome: "",
+  isStudying: false,
+  schoolName: "",
+  classStandard: "",
+  memberNotes: "",
+});
+
+const getInitialForm = (data: any, isEditMode: boolean) => ({
+  fullName: data?.fullName || "",
+  aadharNumber: data?.aadharNumber || "",
+  mobileNumber: data?.mobileNumber || "",
+  gender: data?.gender || "FEMALE",
+  husbandStatus: data?.husbandStatus || "ALIVE",
+  isEarning: data?.isEarning || false,
+  occupation: data?.occupation || "",
+  monthlyIncome: data?.monthlyIncome || "",
+  sons: data?.sons || 0,
+  daughters: data?.daughters || 0,
+  otherDependents: data?.otherDependents || 0,
+  earningMembersCount: data?.earningMembersCount || 0,
+  totalFamilyIncome: data?.totalFamilyIncome || 0,
+  housingType: data?.housingType || "OWN",
+  rentAmount: data?.rentAmount || 0,
+  currentAddress: data?.currentAddress || "",
+  area: data?.area || "",
+  aadharPincode: data?.aadharPincode || "",
+  currentPincode: data?.currentPincode || "400024",
+  isException: isEditMode ? data?.isException || false : false,
+  problems: (data?.problems || []) as string[],
+  comments: data?.comments || "",
+  referencedBy: data?.referencedBy || "",
+});
+
+type FormData = ReturnType<typeof getInitialForm>;
+type Errors = Partial<Record<keyof FormData, string>>;
+
+// One list of errors per step. The server checks the same rules again.
+function getErrors(form: FormData): Errors[] {
+  const identity: Errors = {};
+  if (!form.fullName.trim()) identity.fullName = "Enter the full name";
+  if (form.aadharNumber.length !== 12) identity.aadharNumber = `Needs 12 digits, has ${form.aadharNumber.length}`;
+  if (form.mobileNumber.length !== 10) identity.mobileNumber = `Needs 10 digits, has ${form.mobileNumber.length}`;
+
+  const home: Errors = {};
+  if (!form.currentAddress.trim()) home.currentAddress = "Enter the address";
+  if (!form.area.trim()) home.area = "Enter the area";
+  if (form.aadharPincode.length !== 6) home.aadharPincode = "Needs 6 digits";
+  if (form.currentPincode.length !== 6) home.currentPincode = "Needs 6 digits";
+  else if (!form.isException && !ALLOWED_PINCODES.includes(form.currentPincode)) {
+    home.currentPincode = `Not an eligible area (${ALLOWED_PINCODES.join(", ")})`;
+  }
+  return [identity, home, {}, {}];
 }
 
-export default function RegisterForm({
-  initialData,
-  isEditMode = false,
-}: RegisterFormProps) {
+const hasErrors = (errors: Errors) => Object.keys(errors).length > 0;
+
+type RegisterFormProps = {
+  initialData?: any;
+  isEditMode?: boolean;
+  doneUrl?: string; // Where to go after saving or cancelling
+};
+
+export default function RegisterForm({ initialData, isEditMode = false, doneUrl = "/" }: RegisterFormProps) {
   const { isNavigating, handleBack } = useBackNavigation("/");
 
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
-  const [customProblem, setCustomProblem] = useState("");
-  const [aadharStatus, setAadharStatus] = useState<{
-    exists: boolean;
-    message: string;
-    name?: string;
-    mobileNumber?: string;
-    rationCount?: number;
-  } | null>(null);
-
-  // --- Form State ---
-  const [formData, setFormData] = useState({
-    fullName: initialData?.fullName || "",
-    aadharNumber: initialData?.aadharNumber || "",
-    mobileNumber: initialData?.mobileNumber || "",
-    gender: initialData?.gender || "FEMALE",
-    husbandStatus: initialData?.husbandStatus || "ALIVE",
-    
-    // --- NEW: Main Applicant Earning Details ---
-    isEarning: initialData?.isEarning || false,
-    occupation: initialData?.occupation || "",
-    monthlyIncome: initialData?.monthlyIncome || "",
-
-    sons: initialData?.sons || 0,
-    daughters: initialData?.daughters || 0,
-    otherDependents: initialData?.otherDependents || 0,
-    earningMembersCount: initialData?.earningMembersCount || 0,
-    totalFamilyIncome: initialData?.totalFamilyIncome || 0,
-    housingType: initialData?.housingType || "OWN",
-    rentAmount: initialData?.rentAmount || 0,
-    currentAddress: initialData?.currentAddress || "",
-    
-    // --- NEW FIELD: Area ---
-    area: initialData?.area || "",
-
-    aadharPincode: initialData?.aadharPincode || "",
-    currentPincode: initialData?.currentPincode || "400024",
-    isException: isEditMode ? (initialData?.isException || false) : false,
-    problems: initialData?.problems || [],
-    comments: initialData?.comments || "",
-    referencedBy: initialData?.referencedBy || "",
-  });
-
+  const [formData, setFormData] = useState<FormData>(() => getInitialForm(initialData, isEditMode));
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(
-    initialData?.familyMembersDetail?.map((m: any) => ({
-      ...m,
-      id: m.id || m._id || generateUniqueId(),
-      isStudying: m.isStudying || false,
-      schoolName: m.schoolName || "",
-      classStandard: m.classStandard || ""
-    })) || [],
+    () =>
+      initialData?.familyMembersDetail?.map((m: any) => ({ ...newMember(), ...m, id: m.id || m._id || generateUniqueId() })) || []
   );
+  const [isDirty, setIsDirty] = useState(false);
+  const [step, setStep] = useState(0);
+  const [checkedSteps, setCheckedSteps] = useState<number[]>([]); // Steps that show their errors
+  const [editingMember, setEditingMember] = useState<{ member: FamilyMember; isNew: boolean } | null>(null);
+  const [customProblem, setCustomProblem] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [isRegistered, setIsRegistered] = useState(false);
+  const [duplicate, setDuplicate] = useState<{ message: string; name?: string; mobileNumber?: string; rationCount?: number } | null>(null);
+  const justMoved = useRef(false);
 
-  const [isAddingMember, setIsAddingMember] = useState(false);
-  
-  const [newMember, setNewMember] = useState<Partial<FamilyMember>>({
-    relation: "SON",
-    livesWithFamily: true,
-    isEarning: false,
-    maritalStatus: "SINGLE",
-    occupation: "",
-    monthlyIncome: "",
-    isStudying: false,
-    schoolName: "",
-    classStandard: "",
-    memberNotes: ""
-  });
-
-
-  // --- Handlers ---
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
-  ) => {
-    const { name, value } = e.target;
-    if (name === "aadharNumber" && value.length > 12) return;
-    if (name === "mobileNumber" && value.length > 10) return;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+  const set = (change: Partial<FormData>) => {
+    setIsDirty(true);
+    setFormData((prev) => ({ ...prev, ...change }));
   };
 
   useEffect(() => {
+    let outdated = false;
     const checkAadhar = async () => {
-      if (formData.aadharNumber.length === 12) {
-        if (isEditMode && formData.aadharNumber === initialData?.aadharNumber) return;
-        const res = await checkAadharDuplicate(formData.aadharNumber);
-        if (res.exists)
-          setAadharStatus({ exists: true, message: res.message || "Aadhar number already registered", name: res.name, mobileNumber: res.mobileNumber, rationCount: res.rationCount });
-        else setAadharStatus(null);
-      } else {
-        setAadharStatus(null);
-      }
+      setDuplicate(null);
+      if (formData.aadharNumber.length !== 12) return;
+      if (isEditMode && formData.aadharNumber === initialData?.aadharNumber) return;
+      const res = await checkAadharDuplicate(formData.aadharNumber);
+      if (!outdated && res.exists) setDuplicate({ ...res, message: res.message || "Aadhaar number already registered" });
     };
     checkAadhar();
+    return () => {
+      outdated = true;
+    };
   }, [formData.aadharNumber, isEditMode, initialData]);
 
-  // --- Helper Functions ---
-  const updateStats = (list: FamilyMember[]) => {
-    const sons = list.filter((m) => m.relation === "SON").length;
-    const daughters = list.filter((m) => m.relation === "DAUGHTER").length;
-    const others = list.filter((m) => ["FATHER", "MOTHER", "HUSBAND"].includes(m.relation)).length;
-    
-    setFormData((prev) => ({
-      ...prev,
-      sons,
-      daughters,
-      otherDependents: others,
-    }));
+  const goToStep = (next: number) => {
+    justMoved.current = true;
+    setTimeout(() => (justMoved.current = false), 600);
+    setStep(next);
+    window.scrollTo({ top: 0 });
   };
 
-  const addMember = () => {
-    if (!newMember.name || !newMember.age) return alert("Please enter Name and Age");
-    
-    const member: FamilyMember = {
-      id: generateUniqueId(),
-      name: newMember.name!,
-      relation: (newMember.relation as any) || "SON",
-      age: newMember.age!,
-      isEarning: newMember.isEarning || false,
-      occupation: newMember.occupation || "None",
-      monthlyIncome: newMember.monthlyIncome || "0",
-      livesWithFamily: newMember.livesWithFamily ?? true,
-      maritalStatus: (newMember.maritalStatus as any) || "SINGLE",
-      isStudying: newMember.isStudying || false,
-      schoolName: newMember.schoolName || "",
-      classStandard: newMember.classStandard || "",
-      memberNotes: newMember.memberNotes || "",
-    };
-
-    const updatedList = [...familyMembers, member];
-    setFamilyMembers(updatedList);
-    updateStats(updatedList);
-    setIsAddingMember(false);
-    
-    setNewMember({
-      relation: "SON", livesWithFamily: true, isEarning: false, maritalStatus: "SINGLE",
-      occupation: "", monthlyIncome: "", isStudying: false, schoolName: "", classStandard: ""
+  const changeMembers = (list: FamilyMember[]) => {
+    setFamilyMembers(list);
+    set({
+      sons: list.filter((m) => m.relation === "SON").length,
+      daughters: list.filter((m) => m.relation === "DAUGHTER").length,
+      otherDependents: list.filter((m) => ["FATHER", "MOTHER", "HUSBAND", "WIFE"].includes(m.relation)).length,
     });
   };
 
-  const removeMember = (id: string) => {
-    const updatedList = familyMembers.filter((m) => m.id !== id);
-    setFamilyMembers(updatedList);
-    updateStats(updatedList);
+  const saveMember = (member: FamilyMember) => {
+    changeMembers(
+      editingMember?.isNew ? [...familyMembers, member] : familyMembers.map((m) => (m.id === member.id ? member : m))
+    );
+    setEditingMember(null);
   };
 
-  const toggleProblem = (tag: string) => {
-    setFormData((prev) => {
-      const exists = prev.problems.includes(tag);
-      return exists
-        ? { ...prev, problems: prev.problems.filter((t: string) => t !== tag) }
-        : { ...prev, problems: [...prev.problems, tag] };
-    });
+  const removeMember = async (member: FamilyMember) => {
+    if (!(await askConfirm(`Remove ${member.name} from this family?`, { confirmLabel: "Remove", danger: true }))) return;
+    changeMembers(familyMembers.filter((m) => m.id !== member.id));
   };
 
-  const handleAddCustomProblem = () => {
+  const toggleProblem = (tag: string) =>
+    set({ problems: formData.problems.includes(tag) ? formData.problems.filter((t) => t !== tag) : [...formData.problems, tag] });
+
+  const addCustomProblem = () => {
     const trimmed = customProblem.trim();
-    if (!trimmed || formData.problems.includes(trimmed)) return;
-    setFormData((prev) => ({ ...prev, problems: [...prev.problems, trimmed] }));
+    if (!trimmed) return;
+    if (!formData.problems.includes(trimmed)) set({ problems: [...formData.problems, trimmed] });
     setCustomProblem("");
   };
 
-  // --- Submit Handler ---
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (formData.aadharNumber.length !== 12 || formData.mobileNumber.length !== 10) return;
+  const errors = getErrors(formData);
+  const isBlocked = (index: number) => hasErrors(errors[index]) || (index === 0 && Boolean(duplicate));
+  const shown: Errors = checkedSteps.includes(step) ? errors[step] : {};
+
+  const familyIncome = familyMembers.reduce((sum, m) => sum + Number(m.monthlyIncome || 0), 0);
+  const totalIncome = familyIncome + Number(formData.monthlyIncome || 0);
+  const totalEarners = familyMembers.filter((m) => m.isEarning).length + (formData.isEarning ? 1 : 0);
+
+  const handleNext = () => {
+    setCheckedSteps((prev) => [...prev, step]);
+    if (!isBlocked(step)) goToStep(step + 1);
+  };
+
+  const handleSave = async () => {
+    const firstBlocked = STEPS.findIndex((_, index) => isBlocked(index));
+    if (firstBlocked !== -1) {
+      setCheckedSteps(STEPS.map((_, index) => index));
+      goToStep(firstBlocked);
+      return showMessage(duplicate && firstBlocked === 0 ? duplicate.message : "Please correct the marked fields.");
+    }
 
     setLoading(true);
-
-    // DYNAMICALLY CALCULATE FINAL TOTALS RIGHT BEFORE SUBMIT
-    const familyEarners = familyMembers.filter(m => m.isEarning).length;
-    const familyIncome = familyMembers.reduce((sum, m) => sum + Number(m.monthlyIncome || 0), 0);
-    
-    const totalEarners = familyEarners + (formData.isEarning ? 1 : 0);
-    const totalIncome = familyIncome + Number(formData.monthlyIncome || 0);
-
-    const finalData = { 
-      ...formData, 
+    const finalData = {
+      ...formData,
       familyMembersDetail: familyMembers,
       earningMembersCount: totalEarners,
-      totalFamilyIncome: totalIncome
+      totalFamilyIncome: totalIncome,
     };
+    const result =
+      isEditMode && initialData?._id ? await updateBeneficiary(initialData._id, finalData) : await registerBeneficiary(finalData);
+    setLoading(false);
 
-    const result = isEditMode && initialData?._id
-        ? await updateBeneficiary(initialData._id, finalData)
-        : await registerBeneficiary(finalData);
-
-    if (result.success) {
-      setMessage({ type: "success", text: result.message });
-      // --- FIX: FORCE RESET THE EXCEPTION CHECKBOX ---
-      if (!isEditMode) {
-         setFormData(prev => ({ ...prev, isException: false }));
-      }
-      // -----------------------------------------------
-      setTimeout(() => {
-        handleBack(isEditMode ? `/beneficiaries/${initialData._id}` : "/");
-      }, 1000);
+    if (!result.success) return showMessage(result.message);
+    setIsDirty(false);
+    if (isEditMode) {
+      showMessage(result.message, "success");
+      handleBack(doneUrl);
     } else {
-      setMessage({ type: "error", text: result.message });
-      setLoading(false);
+      setIsRegistered(true);
+      window.scrollTo({ top: 0 });
     }
   };
 
-  if (isNavigating) return <NavigationLoader message="Processing & Redirecting..." />;
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    // A double tap on "Next" must not also press "Register", which appears in the same place
+    if (justMoved.current) return;
+    if (step < STEPS.length - 1) handleNext();
+    else handleSave();
+  };
+
+  const handleCancel = async () => {
+    if (isDirty && !(await askConfirm("Leave without saving? What you typed will be lost.", { confirmLabel: "Leave", danger: true }))) return;
+    handleBack(doneUrl);
+  };
+
+  const startAnother = () => {
+    setFormData(getInitialForm(undefined, false));
+    setFamilyMembers([]);
+    setCheckedSteps([]);
+    setIsDirty(false);
+    setIsRegistered(false);
+    goToStep(0);
+  };
+
+  if (isNavigating) return <NavigationLoader message="Just a moment..." />;
+
+  if (isRegistered) {
+    return (
+      <PageBody width="narrow" className="max-w-lg py-16 text-center animate-in fade-in zoom-in-95">
+        <CheckCircle2 className="w-16 h-16 mx-auto text-green-600" />
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Family registered</h1>
+          <p className="mt-2 text-lg text-gray-600 dark:text-gray-300 break-words">{formData.fullName} is registered and verified for 3 years.</p>
+        </div>
+        <div className="space-y-3">
+          <Button icon={ShieldCheck} onClick={() => handleBack(`/distribution/check-in?search=${formData.aadharNumber}`)}>
+            Check in now
+          </Button>
+          <Button variant="secondary" icon={UserPlus} onClick={startAnother}>Register another family</Button>
+          <Button variant="secondary" icon={Home} onClick={() => handleBack("/")}>Go home</Button>
+        </div>
+      </PageBody>
+    );
+  }
+
+  const isLastStep = step === STEPS.length - 1;
+  const customProblems = formData.problems.filter((p) => !PROBLEM_TAGS.includes(p));
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 pb-32 max-w-3xl mx-auto font-outfit">
-      
-      {/* 1. Identity Section */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-[2.5rem] border border-gray-100 dark:border-gray-800 shadow-sm">
-        
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded-2xl">
-            <Fingerprint className="w-6 h-6 text-green-600" />
-          </div>
-          <div>
-            <h3 className="text-xl font-black text-gray-900 dark:text-white leading-none">
-              Identity Verification
-            </h3>
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">
-              Personal Details
-            </p>
-          </div>
-          </div>
+    <>
+      <form onSubmit={handleSubmit} noValidate className="w-full">
+        <PageHeader
+          title={isEditMode ? "Edit family" : "Register family"}
+          subtitle={isEditMode ? initialData?.fullName : "New registration"}
+          onBack={handleCancel}
+        />
 
-        <div className="space-y-6">
-          <div>
-            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1 mb-1.5 block">
-              Full Name
-            </label>
-            <input
-              required
-              name="fullName"
-              value={formData.fullName}
-              onChange={handleChange}
-              type="text"
-              placeholder="e.g. Fatima Shaikh"
-              className="w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 focus:bg-white dark:focus:bg-gray-900 outline-none transition-all font-bold text-gray-900 dark:text-white"
-            />
-          </div>
+        <PageBody width="narrow">
+          <ol className="grid grid-cols-4 gap-2">
+            {STEPS.map((name, index) => {
+              const isCurrent = index === step;
+              const isWrong = checkedSteps.includes(index) && isBlocked(index);
+              const isDone = !isWrong && (isEditMode || checkedSteps.includes(index));
+              return (
+                <li key={name}>
+                  <button
+                    type="button"
+                    aria-current={isCurrent ? "step" : undefined}
+                    onClick={() => goToStep(index)}
+                    className={`w-full min-h-11 pt-2 border-t-4 flex items-center gap-1.5 text-sm sm:text-base font-medium ${
+                      isCurrent
+                        ? "border-green-700 text-gray-900 dark:text-white"
+                        : isWrong
+                          ? "border-red-500 dark:border-red-500 text-red-700 dark:text-red-400"
+                          : isDone
+                            ? "border-green-300 dark:border-green-800 text-gray-600 dark:text-gray-300"
+                            : "border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-400"
+                    }`}
+                  >
+                    {isWrong ? <AlertTriangle className="w-4 h-4 shrink-0" /> : isDone && !isCurrent && <Check className="w-4 h-4 shrink-0" />}
+                    {name}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* --- AADHAAR COLUMN --- */}
-            <div>
-              <div className="flex justify-between items-center mb-1.5 px-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">
-                  Aadhaar (12)
-                </label>
-                <span className={`text-[10px] font-black ${formData.aadharNumber.length === 12 ? "text-green-600" : "text-red-500"}`}>
-                  {formData.aadharNumber.length} / 12
-                </span>
-              </div>
-              <input
-                required
-                name="aadharNumber"
-                value={formData.aadharNumber}
-                onChange={handleChange}
-                type="number"
-                placeholder="0000 0000 0000"
-                className={`w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800 border-2 outline-none transition-all font-mono font-bold text-lg ${formData.aadharNumber.length === 12 && !aadharStatus ? "border-green-100 dark:border-green-900/30" : "border-transparent focus:border-green-500"}`}
-              />
-            </div>
-
-            {/* --- MOBILE COLUMN --- */}
-            <div>
-              <div className="flex justify-between items-center mb-1.5 px-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">
-                  Mobile (10 Digits)
-                </label>
-                <span className={`text-[10px] font-black ${formData.mobileNumber.length === 10 ? "text-green-600" : "text-red-500"}`}>
-                  {formData.mobileNumber.length} / 10
-                </span>
-              </div>
-              <div className="relative">
-                <Smartphone className="absolute left-4 top-4 w-5 h-5 text-gray-400" />
-                <input
-                  required
-                  name="mobileNumber"
+          {step === 0 && (
+            <div className="space-y-4 animate-in fade-in">
+              <TextField label="Full name" autoComplete="off" value={formData.fullName} error={shown.fullName} onChange={(e) => set({ fullName: e.target.value })} />
+              <div className="grid sm:grid-cols-2 gap-4">
+                <TextField
+                  label="Aadhaar number (12 digits)"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={formData.aadharNumber}
+                  error={shown.aadharNumber}
+                  valid={formData.aadharNumber.length === 12 && !duplicate}
+                  trailing={<span className="text-sm text-gray-400 tabular-nums">{formData.aadharNumber.length}</span>}
+                  onChange={(e) => set({ aadharNumber: onlyDigits(e.target.value, 12) })}
+                />
+                <TextField
+                  label="Mobile number (10 digits)"
+                  inputMode="numeric"
+                  autoComplete="off"
                   value={formData.mobileNumber}
-                  onChange={handleChange}
-                  type="number"
-                  placeholder="98XXXXXXXX"
-                  className="w-full p-4 pl-12 rounded-2xl bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 outline-none transition-all font-mono font-bold text-lg"
+                  error={shown.mobileNumber}
+                  valid={formData.mobileNumber.length === 10}
+                  trailing={<span className="text-sm text-gray-400 tabular-nums">{formData.mobileNumber.length}</span>}
+                  onChange={(e) => set({ mobileNumber: onlyDigits(e.target.value, 10) })}
                 />
               </div>
-            </div>
-          </div>
-
-          {/* --- ERROR CARD (FULL WIDTH) --- */}
-          {aadharStatus?.exists && (
-            <div className="p-4 bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/50 rounded-2xl flex items-start gap-3 animate-in fade-in zoom-in-95 shadow-sm">
-              <div className="p-2 bg-red-100 dark:bg-red-900/30 rounded-xl shrink-0 mt-0.5">
-                  <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+              {duplicate && (
+                <Notice tone="danger" icon={AlertTriangle} title="Aadhaar already registered">
+                  <p>{duplicate.message}</p>
+                  <p>Name: {duplicate.name || "Unknown"}</p>
+                  <p>Mobile: {duplicate.mobileNumber || "N/A"}</p>
+                  <p>Rations collected: {duplicate.rationCount ?? 0}</p>
+                </Notice>
+              )}
+              <div className="grid sm:grid-cols-2 gap-4">
+                <SelectField label="Gender" options={toOptions(["FEMALE", "MALE"])} value={formData.gender} onChange={(gender) => set({ gender })} />
+                <SelectField label="Husband status" options={HUSBAND_STATUSES} value={formData.husbandStatus} onChange={(husbandStatus) => set({ husbandStatus })} />
               </div>
-              <div className="flex-1 w-full min-w-0">
-                <h4 className="text-sm font-black text-red-700 dark:text-red-400 mb-1">
-                  Aadhaar Already Registered!
-                </h4>
-                
-                {/* Shows the "Verified until Ramzan 2026" message */}
-                <p className="text-xs font-bold text-red-500 dark:text-red-300 mb-3">
-                  {aadharStatus.message}
-                </p>
-                
-                <div className="space-y-2 bg-white/60 dark:bg-gray-900/60 p-3 rounded-xl border border-red-100 dark:border-red-900/30">
-                  <div className="flex justify-between items-center text-xs gap-4">
-                    <span className="text-gray-500 font-bold uppercase tracking-widest shrink-0">Name</span>
-                    <span className="font-black text-gray-900 dark:text-white text-right truncate">
-                      {aadharStatus.name || "Unknown"}
-                    </span>
-                  </div>
-                  
-                  <div className="flex justify-between items-center text-xs gap-4">
-                    <span className="text-gray-500 font-bold uppercase tracking-widest shrink-0">Mobile</span>
-                    <span className="font-black text-gray-900 dark:text-white text-right">
-                      {aadharStatus.mobileNumber || "N/A"}
-                    </span>
-                  </div>
-
-                  {/* Ration Collection Count Badge */}
-                  <div className="flex justify-between items-center text-xs pt-2 mt-2 border-t border-red-100 dark:border-red-900/30 gap-4">
-                    <span className="text-gray-500 font-bold uppercase tracking-widest shrink-0">Rations Collected</span>
-                    <span className="font-black px-2.5 py-1 rounded-md text-[11px] tracking-widest bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300 shadow-sm border border-blue-200 dark:border-blue-800">
-                      {aadharStatus.rationCount ?? 0} TIMES
-                    </span>
-                  </div>
-
+              <SwitchField
+                label="The applicant earns an income"
+                checked={formData.isEarning}
+                onChange={(isEarning) => set(isEarning ? { isEarning } : { isEarning, occupation: "", monthlyIncome: "" })}
+              />
+              {formData.isEarning && (
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <TextField label="Work" placeholder="For example: tailor" value={formData.occupation} onChange={(e) => set({ occupation: e.target.value })} />
+                  <TextField label="Monthly income (₹)" inputMode="numeric" value={formData.monthlyIncome} onChange={(e) => set({ monthlyIncome: onlyDigits(e.target.value) })} />
                 </div>
-              </div>
+              )}
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1 mb-1.5 block">
-                Gender
-              </label>
-              <select
-                name="gender"
-                value={formData.gender}
-                onChange={handleChange}
-                className="w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800 border-none outline-none font-bold"
-              >
-                <option value="FEMALE">Female</option>
-                <option value="MALE">Male</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1 mb-1.5 block">
-                Status
-              </label>
-              <select
-                name="husbandStatus"
-                value={formData.husbandStatus}
-                onChange={handleChange}
-                className="w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800 border-none outline-none font-bold"
-              >
-                <option value="ALIVE">Alive</option>
-                <option value="WIDOW">Widow</option>
-                <option value="DISABLED">Disabled</option>
-                <option value="ABANDONED">Abandoned</option>
-                <option value="NOT_MARRIED">Not Married</option>
-              </select>
-            </div>
-          </div>
-
-          {/* --- NEW: Primary Applicant Earning Status --- */}
-          <div className="flex flex-col gap-3 mt-4 bg-gray-50 dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700">
-            <div className="flex items-center gap-2">
-                <input
-                    type="checkbox"
-                    checked={formData.isEarning}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setFormData(prev => ({
-                        ...prev,
-                        isEarning: checked,
-                        // Clear income if they uncheck the box
-                        occupation: checked ? prev.occupation : "",
-                        monthlyIncome: checked ? prev.monthlyIncome : ""
-                      }));
-                    }}
-                    className="w-4 h-4 accent-green-600"
-                />
-                <span className={`text-sm font-bold ${formData.isEarning ? "text-green-600" : "text-gray-500"}`}>
-                    Is the main applicant earning an income?
-                </span>
-            </div>
-
-            {formData.isEarning && (
-                <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2 mt-2">
-                    <div className="flex items-center gap-2 bg-white dark:bg-gray-900 p-3 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800">
-                        <Briefcase className="w-4 h-4 text-gray-400" />
-                        <input
-                            type="text"
-                            name="occupation"
-                            placeholder="Occupation (e.g. Tailor)"
-                            value={formData.occupation}
-                            onChange={handleChange}
-                            className="w-full bg-transparent outline-none text-sm font-bold text-gray-900 dark:text-white"
-                        />
-                    </div>
-                    <div className="flex items-center gap-2 bg-white dark:bg-gray-900 p-3 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800">
-                        <span className="text-gray-400 font-bold">₹</span>
-                        <input
-                            type="number"
-                            name="monthlyIncome"
-                            placeholder="Monthly Income"
-                            value={formData.monthlyIncome}
-                            onChange={handleChange}
-                            className="w-full bg-transparent outline-none text-sm font-bold text-gray-900 dark:text-white"
-                        />
-                    </div>
-                </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Residence Section */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-[2.5rem] border border-gray-100 dark:border-gray-800 shadow-sm">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-2xl">
-            <HomeIcon className="w-6 h-6 text-blue-600" />
-          </div>
-          <div>
-            <h3 className="text-xl font-black text-gray-900 dark:text-white leading-none">
-              Residence
-            </h3>
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">
-              Address Details
-            </p>
-          </div>
-        </div>
-        <div className="space-y-6">
-          <textarea
-            required
-            name="currentAddress"
-            value={formData.currentAddress}
-            onChange={handleChange}
-            rows={2}
-            placeholder="Building, Room No, Locality..."
-            className="w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800 border-none focus:ring-2 focus:ring-blue-500 text-sm font-bold resize-none"
-          />
-          
-          {/* --- AREA FIELD (FULL ROW) --- */}
-          <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-2xl">
-            <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1 block">
-              Area
-            </label>
-            <input
-              required
-              name="area"
-              list="area-options"
-              value={formData.area}
-              onChange={handleChange}
-              type="text"
-              placeholder="e.g. Kurla-400024"
-              className="w-full bg-transparent border-none outline-none font-bold text-gray-900 dark:text-white text-sm"
-            />
-            <datalist id="area-options">
-              <option value="Kurla-400024" />
-              <option value="Saki Naka-400072" />
-              <option value="Bandra-400050" />
-            </datalist>
-          </div>
-
-          {/* --- PINCODES (2 COLUMNS) --- */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-2xl">
-              <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1 block">
-                Aadhar Pincode
-              </label>
-              <input
-                required
-                name="aadharPincode"
-                value={formData.aadharPincode}
-                onChange={handleChange}
-                type="number"
-                placeholder="4XXXXX"
-                className="w-full bg-transparent border-none outline-none font-mono font-bold text-gray-900 dark:text-white"
+          {step === 1 && (
+            <div className="space-y-4 animate-in fade-in">
+              <TextAreaField
+                label="Current address"
+                rows={2}
+                placeholder="Building, room number, locality"
+                value={formData.currentAddress}
+                error={shown.currentAddress}
+                onChange={(currentAddress) => set({ currentAddress })}
               />
-            </div>
-            
-            <div className="bg-blue-50 dark:bg-blue-900/10 p-3 rounded-2xl border border-blue-100 dark:border-blue-900/30">
-              <label className="text-[9px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-widest mb-1 block">
-                Current Pincode
-              </label>
-              <input
-                required
-                name="currentPincode"
-                value={formData.currentPincode}
-                onChange={handleChange}
-                type="number"
-                className="w-full bg-transparent border-none outline-none font-mono font-black text-blue-700 dark:text-blue-300 text-lg"
+              <TextField label="Area" list="area-options" placeholder="For example: Kurla-400024" value={formData.area} error={shown.area} onChange={(e) => set({ area: e.target.value })} />
+              <datalist id="area-options">{AREAS.map((area) => <option key={area} value={area} />)}</datalist>
+              <div className="grid grid-cols-2 gap-4">
+                <TextField label="Current pincode" inputMode="numeric" value={formData.currentPincode} error={shown.currentPincode} onChange={(e) => set({ currentPincode: onlyDigits(e.target.value, 6) })} />
+                <TextField label="Pincode on Aadhaar" inputMode="numeric" value={formData.aadharPincode} error={shown.aadharPincode} onChange={(e) => set({ aadharPincode: onlyDigits(e.target.value, 6) })} />
+              </div>
+              <SwitchField
+                label="Special Case Exception"
+                description="Allow this family although it lives outside the eligible pincodes"
+                checked={formData.isException}
+                onChange={(isException) => set({ isException })}
               />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Family Members */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-[2.5rem] border border-gray-100 dark:border-gray-800 shadow-sm">
-        <div className="flex justify-between items-center mb-6">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-2xl">
-              <Users className="w-6 h-6 text-purple-600" />
-            </div>
-            <div>
-              <h3 className="text-xl font-black text-gray-900 dark:text-white leading-none">
-                Family
-              </h3>
-              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">
-                Members: {familyMembers.length}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-3 mb-6">
-          {familyMembers.map((member) => (
-            <div
-              key={member.id}
-              className="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700"
-            >
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="font-bold text-gray-900 dark:text-white">
-                    {member.name}
-                  </span>
-                  <span className="text-[9px] px-2 py-0.5 rounded-lg bg-purple-100 text-purple-700 font-bold uppercase">
-                    {member.relation}
-                  </span>
+                <p className="mb-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">House</p>
+                <Segmented
+                  label="House"
+                  value={formData.housingType}
+                  onChange={(housingType) => set(housingType === "OWN" ? { housingType, rentAmount: 0 } : { housingType })}
+                  options={[{ value: "OWN", label: "Own house" }, { value: "RENT", label: "Rented" }]}
+                />
+              </div>
+              {formData.housingType === "RENT" && (
+                <TextField label="Monthly rent (₹)" inputMode="numeric" value={formData.rentAmount || ""} onChange={(e) => set({ rentAmount: Number(onlyDigits(e.target.value)) })} />
+              )}
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-3 animate-in fade-in">
+              {familyMembers.length === 0 && (
+                <EmptyState icon={Users} title="No members added yet">Add everyone who depends on this family.</EmptyState>
+              )}
+              <ul className="space-y-3">
+                {familyMembers.map((member) => (
+                  <li key={member.id} className="flex items-center gap-2 p-4 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-base font-semibold text-gray-900 dark:text-white break-words">{member.name}</p>
+                      <p className="text-sm text-gray-500 dark:text-gray-400 break-words">
+                        {formatLabel(member.relation)}, {member.age} yrs
+                        {member.isEarning ? `, earns ${formatRupees(member.monthlyIncome)}` : member.isStudying ? `, studying ${member.classStandard}` : ""}
+                      </p>
+                    </div>
+                    <IconButton icon={Pencil} label={`Edit ${member.name}`} onClick={() => setEditingMember({ member, isNew: false })} />
+                    <IconButton icon={Trash2} label={`Remove ${member.name}`} className="text-red-600 dark:text-red-400" onClick={() => removeMember(member)} />
+                  </li>
+                ))}
+              </ul>
+              <Button type="button" variant="secondary" icon={UserPlus} onClick={() => setEditingMember({ member: newMember(), isNew: true })}>
+                Add member
+              </Button>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-5 animate-in fade-in">
+              <div>
+                <p className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Problems the family faces</p>
+                <div className="flex flex-wrap gap-2">
+                  {[...PROBLEM_TAGS, ...customProblems].map((tag) => {
+                    const isOn = formData.problems.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        aria-pressed={isOn}
+                        onClick={() => toggleProblem(tag)}
+                        className={`max-w-full min-h-11 px-4 inline-flex items-center gap-2 rounded-full border text-base transition ${
+                          isOn
+                            ? "bg-green-700 border-green-700 dark:border-green-700 text-white font-medium"
+                            : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300"
+                        }`}
+                      >
+                        {isOn && <Check className="w-4 h-4 shrink-0" />}
+                        <span className="min-w-0 break-words">{tag}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="text-xs text-gray-500 font-medium flex gap-2">
-                  <span>{member.age} Yrs</span>
-                  <span>•</span>
-                  {member.isEarning ? (
-                    <span className="text-green-600 font-bold">Earns ₹{member.monthlyIncome}</span>
-                  ) : member.isStudying ? (
-                    <span className="text-blue-600 font-bold">{member.classStandard} @ {member.schoolName}</span>
-                  ) : (
-                    <span>Not Earning</span>
-                  )}
+                <div className="mt-3 flex items-end gap-2">
+                  <div className="flex-1 min-w-0">
+                    <TextField
+                      label="Another problem"
+                      value={customProblem}
+                      onChange={(e) => setCustomProblem(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault(); // Enter would send the whole form
+                        addCustomProblem();
+                      }}
+                    />
+                  </div>
+                  <Button type="button" variant="secondary" icon={Plus} className="w-auto" onClick={addCustomProblem}>Add</Button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => removeMember(member.id)}
-                className="p-2 text-red-400 hover:bg-white dark:hover:bg-gray-700 rounded-xl transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <TextField label="Referenced by" placeholder="Name" value={formData.referencedBy} onChange={(e) => set({ referencedBy: e.target.value })} />
+              <TextAreaField label="Admin notes" value={formData.comments} onChange={(comments) => set({ comments })} />
+              <Card title="Check before saving">
+                <dl className="divide-y divide-gray-100 dark:divide-gray-800">
+                  <DetailRow label="Name">{formData.fullName || "Missing"}</DetailRow>
+                  <DetailRow label="Mobile">{formData.mobileNumber || "Missing"}</DetailRow>
+                  <DetailRow label="Pincode">{formData.currentPincode}{formData.isException && " (exception)"}</DetailRow>
+                  <DetailRow label="Members">{familyMembers.length}</DetailRow>
+                  <DetailRow label="Earning">{totalEarners}</DetailRow>
+                  <DetailRow label="Family income">{formatRupees(totalIncome)} / month</DetailRow>
+                </dl>
+              </Card>
             </div>
-          ))}
-        </div>
+          )}
+        </PageBody>
 
-        {!isAddingMember ? (
-          <button
-            type="button"
-            onClick={() => setIsAddingMember(true)}
-            className="w-full py-4 border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-2xl text-gray-400 font-bold flex items-center justify-center gap-2 hover:bg-gray-50 dark:hover:bg-gray-800 transition-all"
-          >
-            <UserPlus className="w-5 h-5" /> Add Member
-          </button>
-        ) : (
-          <div className="bg-gray-50 dark:bg-gray-800/50 p-5 rounded-3xl border border-purple-100 dark:border-purple-900/30">
-            <h4 className="text-xs font-black text-purple-600 uppercase tracking-widest mb-4">
-              New Member Details
-            </h4>
-            
-            <div className="grid grid-cols-2 gap-3 mb-3">
-              <input
-                type="text"
-                placeholder="Name"
-                value={newMember.name || ""}
-                onChange={(e) =>
-                  setNewMember({ ...newMember, name: e.target.value })
-                }
-                className="p-3 rounded-xl text-sm font-bold bg-white dark:bg-gray-900 outline-none"
-              />
-              <input
-                type="number"
-                placeholder="Age"
-                value={newMember.age || ""}
-                onChange={(e) =>
-                  setNewMember({ ...newMember, age: e.target.value })
-                }
-                className="p-3 rounded-xl text-sm font-bold bg-white dark:bg-gray-900 outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 mb-3">
-              <select
-                value={newMember.relation}
-                onChange={(e) =>
-                  setNewMember({
-                    ...newMember,
-                    relation: e.target.value as any,
-                  })
-                }
-                className="p-3 rounded-xl text-sm font-bold bg-white dark:bg-gray-900 outline-none"
-              >
-                <option value="SON">Son</option>
-                <option value="DAUGHTER">Daughter</option>
-                <option value="HUSBAND">Husband</option>
-                <option value="MOTHER">Mother</option>
-                <option value="FATHER">Father</option>
-              </select>
-              <select
-                value={newMember.maritalStatus}
-                onChange={(e) =>
-                  setNewMember({
-                    ...newMember,
-                    maritalStatus: e.target.value as any,
-                  })
-                }
-                className="p-3 rounded-xl text-sm font-bold bg-white dark:bg-gray-900 outline-none"
-              >
-                <option value="SINGLE">Single</option>
-                <option value="MARRIED">Married</option>
-                <option value="DIVORCED">Divorced</option>
-              </select>
-            </div>
-
-            {/* Earning Toggle */}
-            <div className="flex flex-col gap-3 mb-3 bg-white dark:bg-gray-900 p-3 rounded-xl">
-                <div className="flex items-center gap-2">
-                    <input
-                        type="checkbox"
-                        checked={newMember.isEarning}
-                        onChange={(e) => {
-                            setNewMember({ 
-                                ...newMember, 
-                                isEarning: e.target.checked,
-                                isStudying: e.target.checked ? false : newMember.isStudying 
-                            })
-                        }}
-                        className="w-4 h-4 accent-green-600"
-                    />
-                    <span className={`text-sm font-bold ${newMember.isEarning ? "text-green-600" : "text-gray-500"}`}>Is Earning?</span>
-                </div>
-
-                {newMember.isEarning && (
-                    <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2">
-                        <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
-                            <Briefcase className="w-4 h-4 text-gray-400" />
-                            <input
-                                type="text"
-                                placeholder="Occupation"
-                                value={newMember.occupation || ""}
-                                onChange={(e) => setNewMember({ ...newMember, occupation: e.target.value })}
-                                className="w-full bg-transparent outline-none text-xs font-bold"
-                            />
-                        </div>
-                        <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
-                            <span className="text-gray-400 font-bold">₹</span>
-                            <input
-                                type="number"
-                                placeholder="Income"
-                                value={newMember.monthlyIncome || ""}
-                                onChange={(e) => setNewMember({ ...newMember, monthlyIncome: e.target.value })}
-                                className="w-full bg-transparent outline-none text-xs font-bold"
-                            />
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            {/* Education Toggle */}
-            {!newMember.isEarning && (
-                <div className="flex flex-col gap-3 mb-4 bg-white dark:bg-gray-900 p-3 rounded-xl">
-                    <div className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={newMember.isStudying}
-                            onChange={(e) => setNewMember({ ...newMember, isStudying: e.target.checked })}
-                            className="w-4 h-4 accent-blue-600"
-                        />
-                        <span className={`text-sm font-bold ${newMember.isStudying ? "text-blue-600" : "text-gray-500"}`}>Is Studying?</span>
-                    </div>
-
-                    {newMember.isStudying && (
-                        <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2">
-                            <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
-                                <HomeIcon className="w-4 h-4 text-gray-400" />
-                                <input
-                                    type="text"
-                                    placeholder="School/College"
-                                    value={newMember.schoolName || ""}
-                                    onChange={(e) => setNewMember({ ...newMember, schoolName: e.target.value })}
-                                    className="w-full bg-transparent outline-none text-xs font-bold"
-                                />
-                            </div>
-                            <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
-                                <GraduationCap className="w-4 h-4 text-gray-400" />
-                                <input
-                                    type="text"
-                                    placeholder="Class (e.g. 5th)"
-                                    value={newMember.classStandard || ""}
-                                    onChange={(e) => setNewMember({ ...newMember, classStandard: e.target.value })}
-                                    className="w-full bg-transparent outline-none text-xs font-bold"
-                                />
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            <div className="mb-4">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1 mb-1.5 block">
-                Member Notes (Living Status / Habits / Alcohol)
-              </label>
-              <textarea
-                placeholder="e.g. Lives in village, Takes alcohol, Chronic illness..."
-                value={newMember.memberNotes || ""}
-                onChange={(e) => setNewMember({ ...newMember, memberNotes: e.target.value })}
-                className="w-full p-3 rounded-xl text-xs font-bold bg-white dark:bg-gray-900 outline-none border border-transparent focus:border-red-400 transition-all resize-none"
-                rows={2}
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setIsAddingMember(false)}
-                className="flex-1 py-3 text-sm font-bold text-gray-500 bg-white dark:bg-gray-900 rounded-xl"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={addMember}
-                className="flex-1 py-3 text-sm font-bold text-white bg-purple-600 rounded-xl shadow-lg shadow-purple-200 dark:shadow-none"
-              >
-                Save Member
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 4. Housing & Problems */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-[2.5rem] border border-gray-100 dark:border-gray-800 shadow-sm">
-        <div className="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-2xl mb-6">
-          <button
-            type="button"
-            onClick={() =>
-              setFormData({ ...formData, housingType: "OWN", rentAmount: 0 })
-            }
-            className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all ${formData.housingType === "OWN" ? "bg-white shadow dark:bg-gray-700 text-gray-900 dark:text-white" : "text-gray-400"}`}
-          >
-            Own House
-          </button>
-          <button
-            type="button"
-            onClick={() => setFormData({ ...formData, housingType: "RENT" })}
-            className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all ${formData.housingType === "RENT" ? "bg-white shadow dark:bg-gray-700 text-red-500" : "text-gray-400"}`}
-          >
-            Rented
-          </button>
-        </div>
-        {formData.housingType === "RENT" && (
-          <div className="mb-6 animate-in fade-in">
-            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1 mb-1 block">
-              Monthly Rent Amount
-            </label>
-            <input
-              type="number"
-              name="rentAmount"
-              value={formData.rentAmount}
-              onChange={handleChange}
-              className="w-full p-4 rounded-2xl bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900 text-red-600 font-black text-lg"
-            />
-          </div>
-        )}
-        <div className="flex flex-wrap gap-2 mb-4">
-          {PROBLEM_TAGS.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => toggleProblem(tag)}
-              className={`px-4 py-2 rounded-full text-xs font-bold border transition-all ${formData.problems.includes(tag) ? "bg-red-500 text-white border-red-500" : "border-gray-200 dark:border-gray-700 text-gray-500"}`}
-            >
-              {tag}
-            </button>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={customProblem}
-            onChange={(e) => setCustomProblem(e.target.value)}
-            placeholder="Other Problem..."
-            className="flex-1 p-3 rounded-xl bg-gray-50 dark:bg-gray-800 text-sm font-bold outline-none"
-          />
-          <button
-            type="button"
-            onClick={handleAddCustomProblem}
-            className="bg-gray-900 dark:bg-gray-700 text-white px-5 rounded-xl text-sm font-bold"
-          >
-            Add
-          </button>
-        </div>
-        <div className="flex flex-wrap gap-2 mt-3">
-          {formData.problems
-            .filter((p: any) => !PROBLEM_TAGS.includes(p))
-            .map((tag: any) => (
-              <span
-                key={tag}
-                className="px-3 py-1 rounded-full bg-blue-50 text-blue-600 text-xs font-bold border border-blue-100 flex items-center gap-2"
-              >
-                {tag}{" "}
-                <button
-                  type="button"
-                  onClick={() => toggleProblem(tag)}
-                  className="text-red-500 font-black"
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-        </div>
-      </section>
-
-      {/* 5. Reference */}
-      <section className="bg-linear-to-br from-gray-900 to-gray-800 dark:from-gray-800 dark:to-black p-6 rounded-[2.5rem] text-white shadow-xl font-outfit">
-        <div className="flex items-center gap-3 mb-4">
-          <ShieldCheck className="w-5 h-5 text-green-400" />
-          <h3 className="font-bold">Trust Verification</h3>
-        </div>
-        <input
-          name="referencedBy"
-          value={formData.referencedBy}
-          onChange={handleChange}
-          placeholder="Referenced By (Name)"
-          className="w-full p-4 bg-white/10 rounded-2xl border border-white/10 focus:bg-white/20 outline-none font-bold placeholder:text-gray-500 text-white transition-all"
-        />
-        <textarea
-          name="comments"
-          value={formData.comments}
-          onChange={handleChange}
-          rows={2}
-          placeholder="Additional Admin Notes..."
-          className="w-full mt-4 p-4 bg-white/10 rounded-2xl border border-white/10 focus:bg-white/20 outline-none font-medium text-sm placeholder:text-gray-500 text-white transition-all resize-none"
-        />
-
-        {/* --- NEW: EXCEPTION CHECKBOX --- */}
-        <div className="flex items-center gap-3 mt-4 p-4 bg-red-500/10 border border-red-500/30 rounded-2xl transition-colors hover:bg-red-500/20">
-          <input
-            type="checkbox"
-            checked={formData.isException}
-            onChange={(e) => setFormData(prev => ({ ...prev, isException: e.target.checked }))}
-            className="w-5 h-5 accent-red-500 cursor-pointer"
-          />
-          <div className="flex flex-col cursor-pointer" onClick={() => setFormData(prev => ({ ...prev, isException: !prev.isException }))}>
-            <span className="text-sm font-bold text-red-400">Special Case Exception</span>
-            <span className="text-[10px] text-gray-400 mt-0.5">Bypass pincode area restrictions for this family</span>
-          </div>
-        </div>
-        
-      </section>
-
-      {/* --- Floating Action Bar --- */}
-      <div className="fixed bottom-0 left-0 right-0 p-6 bg-white/80 dark:bg-[#020617]/80 backdrop-blur-xl border-t border-gray-200 dark:border-gray-800 z-50">
-        <div className="max-w-3xl mx-auto flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => handleBack("/")}
-            disabled={loading}
-            className="p-5 bg-gray-100 dark:bg-gray-800 rounded-[2rem] text-gray-500 active:scale-95 transition-transform"
-          >
-            <X className="w-5 h-5" />
-          </button>
-
-          <button
-            disabled={
-              loading ||
-              formData.aadharNumber.length !== 12 ||
-              formData.mobileNumber.length !== 10 ||
-              !!aadharStatus
-            }
-            className={`flex-1 py-5 rounded-[2rem] font-black shadow-2xl transition-all active:scale-[0.98] flex justify-center items-center gap-3 ${
-              loading ||
-              formData.aadharNumber.length !== 12 ||
-              formData.mobileNumber.length !== 10 ||
-              !!aadharStatus
-                ? "bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-not-allowed"
-                : "bg-green-600 hover:bg-green-700 text-white shadow-green-200 dark:shadow-none"
-            }`}
-          >
-            {loading ? (
-              <Loader2 className="animate-spin" />
+        <ActionBar>
+          <div className="flex gap-3">
+            {step === 0 ? (
+              <IconButton icon={X} label="Cancel" className="w-13 h-13 rounded-2xl" onClick={handleCancel} />
             ) : (
-              <>
-                <span className="tracking-widest uppercase text-xs">
-                  {isEditMode ? "UPDATE RECORDS" : "AUTHORIZE REGISTRATION"}
-                </span>
-                <ChevronRight className="w-4 h-4" />
-              </>
+              <IconButton icon={ArrowLeft} label="Previous step" className="w-13 h-13 rounded-2xl" onClick={() => goToStep(step - 1)} />
             )}
-          </button>
-        </div>
-
-        {/* Toast */}
-        {message && (
-          <div
-            className={`mt-3 p-3 rounded-xl flex items-center justify-center gap-3 animate-in slide-in-from-bottom-2 ${message.type === "success" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}
-          >
-            {message.type === "success" ? (
-              <CheckCircle className="w-4 h-4" />
-            ) : (
-              <AlertTriangle className="w-4 h-4" />
+            {!isLastStep && (
+              <Button key="next" type="submit" variant={isEditMode ? "secondary" : "primary"} icon={ArrowRight} disabled={loading}>
+                Next
+              </Button>
             )}
-            <span className="text-xs font-bold">{message.text}</span>
+            {(isEditMode || isLastStep) && (
+              <Button key="save" type={isLastStep ? "submit" : "button"} icon={Save} loading={loading} onClick={isLastStep ? undefined : handleSave}>
+                {isEditMode ? "Save" : "Register family"}
+              </Button>
+            )}
           </div>
+        </ActionBar>
+      </form>
+
+      <Modal open={editingMember !== null} onClose={() => setEditingMember(null)} label="Family member" layout="wide">
+        {editingMember && (
+          <MemberForm {...editingMember} onSave={saveMember} onCancel={() => setEditingMember(null)} />
         )}
-      </div>
-    </form>
+      </Modal>
+    </>
   );
 }

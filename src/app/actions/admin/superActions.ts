@@ -1,8 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import mongoose from "mongoose";
+// The models tell which type each field has
+import "@/models/AuditLog";
+import "@/models/Beneficiary";
+import "@/models/DailyChallan";
+import "@/models/Inventory";
+import "@/models/User";
+import "@/models/WebConfig";
 
 export interface SuperFilter {
   field: string;
@@ -10,8 +18,35 @@ export interface SuperFilter {
   value: string;
 }
 
+const DATE_PATTERN = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+
+function getFieldType(collectionName: string, field: string) {
+  const model = Object.values(mongoose.models).find((m) => m.collection.name === collectionName);
+  // "familyMembersDetail.name" is known to the model as "familyMembersDetail.0.name"
+  const path = model?.schema.path(field) ?? model?.schema.path(field.replace(".", ".0."));
+  return path?.instance;
+}
+
+// Turns typed text into the type the field has in the database. Mobile and Aadhaar numbers
+// are stored as text: saved or searched as numbers, the family could not be found any more.
+function castValue(collectionName: string, field: string, value: string): any {
+  const type = getFieldType(collectionName, field);
+  if (type === "String") return value;
+  if (value.trim() === "") return type ? null : value;
+  if (type === "ObjectId" && mongoose.isValidObjectId(value)) return new mongoose.Types.ObjectId(value);
+  if (type === "Date") {
+    const match = value.match(DATE_PATTERN);
+    const date = match ? new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])) : new Date(value);
+    if (isNaN(date.getTime())) throw new Error("Enter the date as DD/MM/YYYY.");
+    return date;
+  }
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return isNaN(Number(value)) ? value : Number(value);
+}
+
 // --- 1. THE ADVANCED QUERY BUILDER ---
-function buildAdvancedQuery(filters: SuperFilter[]) {
+function buildAdvancedQuery(collectionName: string, filters: SuperFilter[]) {
   const query: any = {};
   const andConditions: any[] = [];
 
@@ -24,17 +59,10 @@ function buildAdvancedQuery(filters: SuperFilter[]) {
     let startDate: Date | null = null;
     let endDate: Date | null = null;
 
-    // A. Parse Booleans
-    if (f.value === "true") finalValue = true;
-    else if (f.value === "false") finalValue = false;
-    
-    // B. Parse Numbers
-    else if (!isNaN(Number(f.value)) && !["in", "between", "like", "not_like"].includes(f.operator)) {
-      finalValue = Number(f.value);
-    }
+    const isText = getFieldType(collectionName, f.field) === "String";
 
-    // C. Parse Dates (DD/MM/YYYY to MongoDB Range)
-    else if (/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.test(String(f.value))) {
+    // Dates (DD/MM/YYYY) cover the whole day
+    if (!isText && DATE_PATTERN.test(String(f.value))) {
       const match = String(f.value).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
       if (match) {
         isDate = true;
@@ -44,6 +72,8 @@ function buildAdvancedQuery(filters: SuperFilter[]) {
         startDate = new Date(year, month, day, 0, 0, 0, 0);
         endDate = new Date(year, month, day, 23, 59, 59, 999);
       }
+    } else if (!["in", "between", "like", "not_like"].includes(f.operator)) {
+      finalValue = castValue(collectionName, f.field, f.value);
     }
 
     const field = f.field;
@@ -82,14 +112,15 @@ function buildAdvancedQuery(filters: SuperFilter[]) {
         break;
       case "in":
         const inArr = String(f.value).split(',').map(v => v.trim()).filter(v => v);
-        const parsedInArr = inArr.map(v => !isNaN(Number(v)) ? Number(v) : v);
+        const parsedInArr = inArr.map(v => castValue(collectionName, field, v));
         andConditions.push({ [field]: { $in: parsedInArr } });
         break;
       case "between":
         const parts = String(f.value).split(',').map(v => v.trim());
         if (parts.length === 2) {
-          const min = !isNaN(Number(parts[0])) ? Number(parts[0]) : parts[0];
-          const max = !isNaN(Number(parts[1])) ? Number(parts[1]) : parts[1];
+          const min = castValue(collectionName, field, parts[0]);
+          const max = castValue(collectionName, field, parts[1]);
+          if (max instanceof Date) max.setHours(23, 59, 59, 999);
           andConditions.push({ [field]: { $gte: min, $lte: max } });
         }
         break;
@@ -104,12 +135,13 @@ function buildAdvancedQuery(filters: SuperFilter[]) {
 
 // --- 2. FETCH DATA ACTION ---
 export async function fetchSuperData(collectionName: string, filters: SuperFilter[]) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const db = mongoose.connection.db;
     if (!db) throw new Error("Database not connected.");
 
-    const query = buildAdvancedQuery(filters);
+    const query = buildAdvancedQuery(collectionName, filters);
     
     if (Object.keys(query).length === 0) {
       return { success: false, message: "Please add at least one filter.", queryDump: JSON.stringify(query) };
@@ -140,6 +172,7 @@ export async function executeSuperOperation(
   targetIds: string[],
   payload: any
 ) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     if (!targetIds || targetIds.length === 0) return { success: false, message: "No targets selected." };
@@ -159,10 +192,8 @@ export async function executeSuperOperation(
     
     else if (actionType === "OVERRIDE") {
       const { field, value } = payload;
-      let finalVal: any = value;
-      if (value === "true") finalVal = true;
-      if (value === "false") finalVal = false;
-      if (!isNaN(Number(value)) && value.trim() !== "") finalVal = Number(value);
+      if (!field) return { success: false, message: "Choose a field first." };
+      const finalVal = castValue(collectionName, field, value);
 
       result = await db.collection(collectionName).updateMany(query, { $set: { [field]: finalVal } });
       return { success: true, message: `Overwrote [${field}] for ${result.modifiedCount} documents.` };
@@ -170,8 +201,8 @@ export async function executeSuperOperation(
     
     else if (actionType === "PULL_ARRAY") {
       const { arrayField, matchKey, matchValue } = payload;
-      let finalMatchVal: any = matchValue;
-      if (!isNaN(Number(matchValue))) finalMatchVal = Number(matchValue);
+      if (!arrayField || !String(matchValue).trim()) return { success: false, message: "Choose a list and enter what to remove." };
+      const finalMatchVal = castValue(collectionName, matchKey ? `${arrayField}.${matchKey}` : arrayField, matchValue);
 
       const pullQuery = matchKey ? { [arrayField]: { [matchKey]: finalMatchVal } } : { [arrayField]: finalMatchVal };
       result = await db.collection(collectionName).updateMany(query, { $pull: pullQuery });

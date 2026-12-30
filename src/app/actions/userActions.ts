@@ -1,21 +1,25 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import User from "@/models/User";
 import { getSession } from "./authActions";
-import { revalidatePath, revalidateTag } from "next/cache"; // <-- Import revalidateTag
-import { getCachedUsersList } from "@/lib/serverCache";
+import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 
 // --- LIVE AVAILABILITY CHECK ---
 export async function checkAvailability(type: "username" | "email", value: string) {
+  // The types are not enforced at runtime, and this action is public
+  if ((type !== "username" && type !== "email") || typeof value !== "string") return { available: false };
+
   await connectDB();
   const exists = await User.findOne({ [type]: value }).select("_id").lean();
   return { available: !exists };
 }
 
 export async function getPendingUsersCount() {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, count: 0 };
   await connectDB();
   try {
     const count = await User.countDocuments({ isApproved: false }); 
@@ -26,12 +30,15 @@ export async function getPendingUsersCount() {
   }
 }
 
-// --- 1. Register User (For Volunteers) ---
+// Sign-up of a volunteer. A super admin must approve the account
 export async function registerUser(formData: any) {
   await connectDB();
   
   try {
     const { name, username, email, password } = formData;
+    if (![name, username, email, password].every((v) => typeof v === "string" && v.trim())) {
+      return { success: false, message: "Please fill in all fields." };
+    }
 
     const existingUser = await User.findOne({ username });
     if (existingUser) return { success: false, message: "This username/mobile is already registered." };
@@ -60,40 +67,7 @@ export async function registerUser(formData: any) {
   }
 }
 
-// --- 2. Fetch Pending Users ---
-export async function getPendingUsers() {
-  const session = await getSession();
-  if (session?.role !== "SUPER_ADMIN") return [];
-
-  await connectDB();
-  const users = await User.find({ isApproved: false }).lean();
-  return users.map((u: any) => ({ ...u, _id: u._id.toString() }));
-}
-
-// --- 3. Approve a User (With Role Selection) ---
-export async function approveUser(userId: string, assignedRole: "USER" | "ADMIN" = "USER") {
-  const session = await getSession();
-  
-  if (session?.role !== "SUPER_ADMIN") {
-    return { success: false, message: "Unauthorized: Only Super Admin can approve users." };
-  }
-
-  await connectDB();
-  
-  try {
-    await User.findByIdAndUpdate(userId, { 
-        isApproved: true,
-        role: assignedRole 
-    });
-    
-    revalidatePath("/admin/users");
-    return { success: true, message: `User approved successfully as ${assignedRole}!` };
-  } catch (error: any) {
-    return { success: false, message: "Approval failed: " + error.message };
-  }
-}
-
-// --- 4. NEW: UPDATE USER (Role, Approval & Permissions) ---
+// Role, approval and permissions
 export async function updateUserAdmin(userId: string, updateData: any) {
   const session = await getSession();
   if (session?.role !== "SUPER_ADMIN") return { success: false, message: "Unauthorized" };
@@ -115,26 +89,10 @@ export async function updateUserAdmin(userId: string, updateData: any) {
   }
 }
 
-// --- 5. Change an Existing User's Role (Legacy support) ---
-export async function updateUserRole(userId: string, newRole: "USER" | "ADMIN") {
-  const session = await getSession();
-  if (session?.role !== "SUPER_ADMIN") return { success: false, message: "Unauthorized" };
-
-  await connectDB();
-  try {
-    await User.findByIdAndUpdate(userId, { role: newRole });
-    revalidatePath("/admin/users");
-    return { success: true, message: `User role updated to ${newRole}!` };
-  } catch (error: any) {
-    return { success: false, message: "Update failed: " + error.message };
-  }
-}
-
-// --- 6. UPDATED: Get All Users (Now fetching Permissions) ---
 export async function getAllUsers() {
+  if (!(await hasRole("SUPER_ADMIN"))) return [];
   await connectDB();
   const users = await User.find({ role: { $ne: "SUPER_ADMIN" } }) 
-    // ADDED the permission fields to the select query so the UI can read them
     .select("name username email isApproved role hasCollectionAccess canSubmitCollection canApproveCollection _id") 
     .sort({ createdAt: -1 })
     .lean();
@@ -142,14 +100,14 @@ export async function getAllUsers() {
   return JSON.parse(JSON.stringify(users));
 }
 
-// --- 7. Delete a User ---
 export async function deleteUser(userId: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   try {
     await connectDB();
     await User.findByIdAndDelete(userId);
     revalidatePath("/admin/users");
     return { success: true, message: "User removed successfully" };
-  } catch (error) {
+  } catch {
     return { success: false, message: "Failed to remove user" };
   }
 }

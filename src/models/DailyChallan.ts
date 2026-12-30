@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import mongoose, { Schema, Document, Model } from "mongoose";
 
 // --- Sub-schema for individual receipts ---
@@ -28,15 +27,15 @@ export interface IDailyChallan extends Document {
 
   // Baitulmal Range & Totals
   baitulmalReceiptBookNumber?: string; 
-  baitulmalFrom?: string; // NEW
-  baitulmalTo?: string;   // NEW
+  baitulmalFrom?: string;
+  baitulmalTo?: string;
   baitulmalCash: number;
   baitulmalOnline: number;
 
   // Madarsa Range & Totals
   madarsaReceiptBookNumber?: string;
-  madarsaFrom?: string;   // NEW
-  madarsaTo?: string;     // NEW
+  madarsaFrom?: string;
+  madarsaTo?: string;
   madarsaCash: number;
   madarsaOnline: number;
 
@@ -70,6 +69,7 @@ export interface IDailyChallan extends Document {
   approvedByName?: string;
   approvedAt?: Date;
 
+  notes?: string; // From the submitter
   adminNotes?: string; 
   
   createdAt: Date;
@@ -83,15 +83,15 @@ const DailyChallanSchema = new Schema<IDailyChallan, Model<IDailyChallan>>(
 
     // Baitulmal Fields
     baitulmalReceiptBookNumber: { type: String, trim: true },
-    baitulmalFrom: { type: String, trim: true }, // NEW
-    baitulmalTo: { type: String, trim: true },   // NEW
+    baitulmalFrom: { type: String, trim: true },
+    baitulmalTo: { type: String, trim: true },
     baitulmalCash: { type: Number, default: 0 },
     baitulmalOnline: { type: Number, default: 0 },
     
     // Madarsa Fields
     madarsaReceiptBookNumber: { type: String, trim: true },
-    madarsaFrom: { type: String, trim: true },   // NEW
-    madarsaTo: { type: String, trim: true },     // NEW
+    madarsaFrom: { type: String, trim: true },
+    madarsaTo: { type: String, trim: true },
     madarsaCash: { type: Number, default: 0 },
     madarsaOnline: { type: Number, default: 0 },
     
@@ -117,25 +117,11 @@ const DailyChallanSchema = new Schema<IDailyChallan, Model<IDailyChallan>>(
     approvedByName: { type: String },
     approvedAt: { type: Date },
 
+    notes: { type: String, trim: true },
     adminNotes: { type: String, trim: true },
   },
   { timestamps: true }
 );
-
-// Calculation Hook (Typed correctly to prevent "next is not a function")
-// DailyChallanSchema.pre("save", function (this: IDailyChallan) {
-//   const bCash = Number(this.baitulmalCash) || 0;
-//   const mCash = Number(this.madarsaCash) || 0;
-//   const fCash = Number(this.fitraCash) || 0;
-
-//   const bOnline = Number(this.baitulmalOnline) || 0;
-//   const mOnline = Number(this.madarsaOnline) || 0;
-//   const fOnline = Number(this.fitraOnline) || 0;
-
-//   this.totalCashSubmitted = bCash + mCash + fCash;
-//   this.totalOnlineSubmitted = bOnline + mOnline + fOnline;
-//   this.grandTotal = this.totalCashSubmitted + this.totalOnlineSubmitted;
-// });
 
 // INDEXES
 DailyChallanSchema.index({ collectionDate: -1 });

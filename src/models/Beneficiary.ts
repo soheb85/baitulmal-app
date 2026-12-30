@@ -1,5 +1,5 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { getCycleEnd } from "@/lib/cycle";
 
 export interface IFamilyMember {
   name: string;
@@ -35,7 +35,7 @@ export interface IBeneficiary extends Document {
     | "NOT_MARRIED"
     | "OTHERS";
 
-  // --- NEW: Primary Applicant Economic Status ---
+  // --- Income of the applicant ---
   isEarning: boolean;
   occupation: string;
   monthlyIncome: number;
@@ -71,13 +71,14 @@ export interface IBeneficiary extends Document {
     startDate: Date;
     endDate: Date;
     isFullyVerified: boolean;
+    extraYear?: boolean; // Super admin allowed one more year
+    extraYearBy?: string;
   };
 
-  approvedBy: { type: string, trim: true, default: "" },
-  approvedAt: { type: Date },
+  approvedBy?: string;
+  approvedAt?: Date;
 
-
-  // 🌟 NEW: Archive for old 3-year cycles
+  // Earlier 3-year cycles
   pastCycles: {
     startDate: Date;
     endDate: Date;
@@ -219,12 +220,13 @@ const BeneficiarySchema = new Schema<
       startDate: { type: Date, default: Date.now },
       endDate: { type: Date },
       isFullyVerified: { type: Boolean, default: true },
+      extraYear: { type: Boolean, default: false },
+      extraYearBy: { type: String, default: "", trim: true },
     },
 
     approvedBy: { type: String, trim: true, default: "" },
     approvedAt: { type: Date },
 
-    // 🌟 NEW: Archive for old 3-year cycles safely typed for Mongoose
     pastCycles: {
       type: [
         {
@@ -263,12 +265,11 @@ const BeneficiarySchema = new Schema<
   { timestamps: true },
 );
 
-// Middleware for 3-Year Expiry
+// Fills in the end date only when none was given
 BeneficiarySchema.pre("save", function (this: IBeneficiary) {
-  if (this.isNew || !this.verificationCycle?.endDate) {
+  if (!this.verificationCycle?.endDate) {
     const start = this.verificationCycle?.startDate || new Date();
-    const expiryDate = new Date(start);
-    expiryDate.setFullYear(expiryDate.getFullYear() + 3);
+    const expiryDate = getCycleEnd(start);
 
     if (!this.verificationCycle) {
       this.verificationCycle = {

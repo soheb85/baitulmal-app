@@ -1,18 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { ALLOWED_PINCODES } from "@/constants/eligibility";
+import { pickFormFields } from "@/lib/beneficiaryInput";
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
 import { logAction } from "@/lib/logger"; 
 
 export async function updateBeneficiary(id: string, formData: any) {
+  if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
-    // --- 1. NEW: Validate Pincode Logic for Updates ---
-    const allowedPincodes = ["400024", "400070"]; 
-    if (!formData.isException && !allowedPincodes.includes(formData.currentPincode)) {
+    // 1. Check the pincode
+    if (!formData.isException && !ALLOWED_PINCODES.includes(formData.currentPincode)) {
        return { 
          success: false, 
          message: `Area ${formData.currentPincode} is not eligible. If this is an approved special case, please check the 'Special Case Exception' box.` 
@@ -22,7 +25,7 @@ export async function updateBeneficiary(id: string, formData: any) {
     // 2. Update the record
     const updated = await Beneficiary.findByIdAndUpdate(
       id,
-      { ...formData },
+      pickFormFields(formData),
       { new: true, runValidators: true }
     );
 

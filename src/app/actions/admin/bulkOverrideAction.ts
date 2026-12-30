@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { getCycleEnd } from "@/lib/cycle";
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
@@ -70,20 +72,9 @@ function buildMongooseQuery(filters: MultiFilter[]) {
   return query;
 }
 
-// 1. Fetch unique values for a filter (e.g. get all unique Areas)
-export async function getDistinctOptions(field: string) {
-  await connectDB();
-  try {
-    if (field === "CUSTOM") return { success: true, data: [] }; // No distinct for custom
-    const options = await Beneficiary.distinct(field);
-    return { success: true, data: options.filter(Boolean).sort() };
-  } catch (error: any) {
-    return { success: false, message: error.message };
-  }
-}
-
 // 2. Fetch targets based on MULTIPLE filters
 export async function fetchTargets(filters: MultiFilter[]) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const query = buildMongooseQuery(filters);
@@ -112,6 +103,7 @@ export async function executeBulkOverride(
   updateField: string, 
   updateValue: any
 ) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     let query: any = {};
@@ -153,11 +145,8 @@ export async function executeBulkOverride(
       const updateObj: any = { [updateField]: updateValue };
 
       if (updateField === "verificationCycle.startDate" && updateValue) {
-        const startDate = new Date(updateValue);
-        const endDate = new Date(startDate);
-        endDate.setFullYear(endDate.getFullYear() + 3);
-        endDate.setDate(endDate.getDate() - 45); 
-        updateObj["verificationCycle.endDate"] = endDate;
+        updateObj["verificationCycle.endDate"] = getCycleEnd(updateValue);
+        updateObj["verificationCycle.extraYear"] = false;
       }
 
       updateOperation = { $set: updateObj };

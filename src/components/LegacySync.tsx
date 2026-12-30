@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { syncLegacyData } from "@/app/actions/legacyActions";
 import { History, Loader2, CheckCircle2, DownloadCloud, X } from "lucide-react";
+import { askConfirm, showMessage } from "@/components/ui/Feedback";
 
 export default function LegacySync({ id, currentYears }: { id: string, currentYears: number[] }) {
   const [showModal, setShowModal] = useState(false);
@@ -13,7 +14,7 @@ export default function LegacySync({ id, currentYears }: { id: string, currentYe
 
   const handleSync = async (year: number) => {
     // 1. Ask for confirmation before updating the database
-    if (!confirm(`Are you sure you want to add Ramzan ${year} to this family's history?`)) {
+    if (!(await askConfirm(`Are you sure you want to add Ramzan ${year} to this family's history?`))) {
       return;
     }
 
@@ -30,7 +31,7 @@ export default function LegacySync({ id, currentYears }: { id: string, currentYe
         setSuccessYear(null);
       }, 2000);
     } else {
-      alert(res.message || "Failed to sync data.");
+      showMessage(res.message || "Failed to sync data.");
     }
     
     setLoadingYear(null);

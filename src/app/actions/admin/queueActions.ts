@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary, { Counter } from "@/models/Beneficiary";
 import { revalidatePath } from "next/cache";
@@ -8,6 +9,7 @@ import { logAction } from "@/lib/logger";
 
 // --- 1. BULK RESET ---
 export async function resetDailyQueue(queueDate: string, resetCounter: boolean) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
@@ -60,6 +62,7 @@ export async function resetDailyQueue(queueDate: string, resetCounter: boolean) 
 
 // --- 2. SINGLE USER RESET ---
 export async function resetSingleUserQueue(userId: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
 
   try {
@@ -99,6 +102,7 @@ export async function resetSingleUserQueue(userId: string) {
 
 // --- 3. GET CURRENT COUNTER ---
 export async function getDailyCounter(dateStr: string) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     const counterId = `tokens-${dateStr}`;
@@ -111,6 +115,7 @@ export async function getDailyCounter(dateStr: string) {
 
 // --- 4. OVERWRITE COUNTER ---
 export async function setDailyCounter(dateStr: string, newSeq: number) {
+  if (!(await hasRole("SUPER_ADMIN"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   try {
     if (newSeq < 0) return { success: false, message: "Sequence cannot be negative." };

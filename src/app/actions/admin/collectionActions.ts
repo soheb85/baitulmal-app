@@ -1,12 +1,50 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { getPageCount, readPaging } from "@/lib/pagination";
 import { connectDB } from "@/lib/mongoose";
 import DailyChallan from "@/models/DailyChallan";
+import { Counter } from "@/models/Beneficiary";
 import { getSession } from "@/app/actions/authActions";
 import { revalidatePath } from "next/cache";
 
 export type DateFilter = "TODAY" | "WEEK" | "MONTH" | "ALL";
+
+// Challans of the chosen period. The day starts at 5:30 AM India time.
+function getPeriodQuery(filter: DateFilter) {
+  const query: any = {};
+
+  // --- BUSINESS DAY LOGIC (IST +5:30) ---
+  const now = new Date();
+  // Convert current UTC time to IST Total Minutes from midnight
+  const istOffset = 5.5 * 60; // 330 minutes
+  const istTime = new Date(now.getTime() + (istOffset * 60 * 1000));
+
+  const istHours = istTime.getUTCHours();
+  const istMinutes = istTime.getUTCMinutes();
+  const totalIstMinutes = istHours * 60 + istMinutes;
+
+  // Determine the "Effective Date" (If before 5:30 AM, use yesterday)
+  const effectiveDate = new Date(istTime);
+  if (totalIstMinutes < 330) { // 330 mins = 5:30 AM
+    effectiveDate.setUTCDate(effectiveDate.getUTCDate() - 1);
+  }
+
+  if (filter === "TODAY") {
+    // Create a query for the start of the Effective Date
+    const startOfToday = new Date(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), effectiveDate.getUTCDate());
+    query.collectionDate = { $gte: startOfToday };
+  } 
+  else if (filter === "WEEK") {
+    const startOfWeek = new Date(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), effectiveDate.getUTCDate() - effectiveDate.getUTCDay());
+    query.collectionDate = { $gte: startOfWeek };
+  } 
+  else if (filter === "MONTH") {
+    const startOfMonth = new Date(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), 1);
+    query.collectionDate = { $gte: startOfMonth };
+  }
+  return query;
+}
 
 // --- DASHBOARD DATA ---
 export async function getCollectionDashboardData(filter: DateFilter) {
@@ -18,37 +56,7 @@ export async function getCollectionDashboardData(filter: DateFilter) {
   }
 
   try {
-    const query: any = {};
-    
-    // --- BUSINESS DAY LOGIC (IST +5:30) ---
-    const now = new Date();
-    // Convert current UTC time to IST Total Minutes from midnight
-    const istOffset = 5.5 * 60; // 330 minutes
-    const istTime = new Date(now.getTime() + (istOffset * 60 * 1000));
-    
-    const istHours = istTime.getUTCHours();
-    const istMinutes = istTime.getUTCMinutes();
-    const totalIstMinutes = istHours * 60 + istMinutes;
-
-    // Determine the "Effective Date" (If before 5:30 AM, use yesterday)
-    const effectiveDate = new Date(istTime);
-    if (totalIstMinutes < 330) { // 330 mins = 5:30 AM
-      effectiveDate.setUTCDate(effectiveDate.getUTCDate() - 1);
-    }
-
-    if (filter === "TODAY") {
-      // Create a query for the start of the Effective Date
-      const startOfToday = new Date(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), effectiveDate.getUTCDate());
-      query.collectionDate = { $gte: startOfToday };
-    } 
-    else if (filter === "WEEK") {
-      const startOfWeek = new Date(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), effectiveDate.getUTCDate() - effectiveDate.getUTCDay());
-      query.collectionDate = { $gte: startOfWeek };
-    } 
-    else if (filter === "MONTH") {
-      const startOfMonth = new Date(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), 1);
-      query.collectionDate = { $gte: startOfMonth };
-    }
+    const query = getPeriodQuery(filter);
 
     const challans = await DailyChallan.find(query)
       .sort({ collectionDate: -1, createdAt: -1 })
@@ -108,12 +116,50 @@ export async function getCollectionDashboardData(filter: DateFilter) {
       success: true,
       stats,
       userWise: Object.values(userTotals).sort((a: any, b: any) => b.total - a.total),
-      recentChallans: JSON.parse(JSON.stringify(challans.slice(0, 15)))
     };
   } catch (error: any) {
     return { success: false, message: error.message };
   }
 }
+
+// --- CHALLAN LIST, ONE PAGE AT A TIME ---
+export async function getChallans(request: { period: DateFilter; status?: string; page: number; pageSize: number }) {
+  const session = await getSession();
+  if (!session?.hasCollectionAccess) return { success: false as const, message: "Unauthorized" };
+  await connectDB();
+
+  try {
+    const query = getPeriodQuery(request.period);
+    if (request.status) query.status = String(request.status);
+
+    const { page: wanted, pageSize } = readPaging(request.page, request.pageSize);
+    const total = await DailyChallan.countDocuments(query);
+    const page = Math.min(wanted, getPageCount(total, pageSize));
+    const rows = await DailyChallan.find(query)
+      .sort({ collectionDate: -1, createdAt: -1, _id: -1 })
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
+      .lean();
+    return { success: true as const, rows: JSON.parse(JSON.stringify(rows)) as any[], total, page };
+  } catch (error: any) {
+    return { success: false as const, message: error.message as string };
+  }
+}
+
+// The next free number for the date. A counter never gives the same number twice, even
+// for two submits at once or after a deletion. The check skips numbers from before the counter.
+async function getNextChallanNumber(dateStr: string) {
+  while (true) {
+    const counter = await Counter.findOneAndUpdate(
+      { _id: `challan-${dateStr}` },
+      { $inc: { seq: 1 } },
+      { upsert: true, returnDocument: "after" }
+    );
+    const challanNumber = `CHL-${dateStr}-${String(counter.seq).padStart(3, "0")}`;
+    if (!(await DailyChallan.exists({ challanNumber }))) return challanNumber;
+  }
+}
+
 // --- SUBMIT CHALLAN ---
 export async function submitDailyChallan(data: any) {
   await connectDB();
@@ -125,13 +171,7 @@ export async function submitDailyChallan(data: any) {
     const dateObj = new Date(data.collectionDate);
     const dateStr = dateObj.toISOString().slice(0, 10).replace(/-/g, "");
 
-    const count = await DailyChallan.countDocuments({
-      collectionDate: {
-        $gte: new Date(dateObj.setHours(0, 0, 0, 0)),
-        $lte: new Date(dateObj.setHours(23, 59, 59, 999)),
-      },
-    });
-    const challanNumber = `CHL-${dateStr}-${(count + 1).toString().padStart(3, "0")}`;
+    const challanNumber = await getNextChallanNumber(dateStr);
 
     const baitulmalCash = Number(data.baitulmalCash) || 0;
 const baitulmalOnline = Number(data.baitulmalOnline) || 0;
@@ -215,7 +255,7 @@ export async function updateAndApproveChallan(
     const challan = await DailyChallan.findById(challanId);
     if (!challan) return { success: false, message: "Challan not found" };
 
-    // Update Ranges (NEW)
+    // Update ranges
     challan.baitulmalFrom = updatedData.baitulmalFrom;
     challan.baitulmalTo = updatedData.baitulmalTo;
     challan.madarsaFrom = updatedData.madarsaFrom;
@@ -274,6 +314,9 @@ challan.grandTotal =
 export async function rejectChallan(challanId: string, reason: string) {
   await connectDB();
   const session = await getSession();
+  if (!session || !session.canApproveCollection)
+    return { success: false, message: "Unauthorized" };
+
   try {
     await DailyChallan.findByIdAndUpdate(challanId, {
       status: "REJECTED",

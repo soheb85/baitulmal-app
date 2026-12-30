@@ -1,4 +1,4 @@
-import mongoose, { Schema, model, models } from "mongoose";
+import { Schema, model, models } from "mongoose";
 
 const UserSchema = new Schema({
   name: { 
@@ -34,7 +34,7 @@ const UserSchema = new Schema({
     default: false 
   },
 
-  // --- NEW: BAITULMAL COLLECTION PERMISSIONS ---
+  // --- Collection permissions ---
   hasCollectionAccess: { 
     type: Boolean, 
     default: false // Controls if the user can SEE the "Baitulmal Collections" card on the Dashboard
@@ -58,6 +58,20 @@ const UserSchema = new Schema({
   resetTokenExpiry: { 
     type: Date, 
     default: null 
+  },
+  // Login attempts in the current 15-minute window
+  loginAttempts: { 
+    type: Number, 
+    default: 0 
+  },
+  loginWindowEnd: { 
+    type: Date, 
+    default: null 
+  },
+  // Wrong PINs entered in the current reset window
+  resetAttempts: { 
+    type: Number, 
+    default: 0 
   },
 }, { 
   timestamps: true 
