@@ -8,7 +8,7 @@ None known.
 
 ## Bugs
 
-- **B30**: restoring a backup does not bring back the registration date. A family that was deleted and then restored counts as registered today, although the file has the date ("System Created At"). `restoreActions.ts` does not read that column.
+None known.
 
 Left in the data: families imported from Excel before 2026-12-30 can have `registerDateManual` in January 1970 (B18). Only the Excel export uses the field. The right date is 30 December 1899 plus the stored milliseconds value in days.
 
@@ -16,7 +16,7 @@ Left in the data: families imported from Excel before 2026-12-30 can have `regis
 
 - Families registered before 2026-12-29 keep their old end dates. The ration count still stops them at 3.
 - A family registered in the days just after Ramzan can reach its end date during its 3rd Ramzan. Re-verify, or allow the extra year.
-- 2030 has two Ramzans (January and December). One ration per calendar year means the second would be refused.
+- The Ramzan number runs one ahead of the calendar for Ramzans from November 2033: that one is stored and shown as 2034. 2030 has two Ramzans, and every Ramzan needs its own number.
 
 ## Unfinished or unused
 
@@ -69,3 +69,6 @@ Move items here with the date and changelog entry.
 | B29 | A backup file over 1 MB could not be restored (found in the code; files over 1 MB now tested) | 2026-12-30 |
 | S9 | The home page numbers (counts only) could be requested without a login | 2026-12-30 |
 | B31 | Fix token counter: a number typed before the page had loaded was replaced | 2026-12-30 |
+| B30 | Restoring a backup set the registration date to today | 2026-12-31 |
+| B32 | The Excel backup left out members' school, occupation and "lives with family", and who approved and registered the family. Restoring emptied the member fields, also for families still in the app. A problem with a comma came back as two. Details lost in earlier restores are not brought back | 2026-12-31 |
+| B33 | Rations were limited per calendar year. From December 2030, when Ramzan runs across New Year, a family could have collected twice in one Ramzan, or been refused in the second Ramzan of 2030 | 2026-12-31 |

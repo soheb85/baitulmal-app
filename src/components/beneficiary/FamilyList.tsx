@@ -4,7 +4,7 @@ import RationDots from "@/components/beneficiary/RationDots";
 import Avatar from "@/components/ui/Avatar";
 import Badge from "@/components/ui/Badge";
 import CopyButton from "@/components/ui/CopyButton";
-import { getRationLimit, needsReverification } from "@/lib/cycle";
+import { getRationLimit, getRationYear, needsReverification } from "@/lib/cycle";
 import type { FamilyRow } from "@/lib/familyList";
 import { formatAadhaar, formatRupees } from "@/lib/format";
 import { hasLiveToken } from "@/lib/queue";
@@ -19,7 +19,7 @@ type FamilyListProps = {
 
 // A page of families: cards on a phone, one line each on a computer
 export default function FamilyList({ families, onOpen, showIncome, busy }: FamilyListProps) {
-  const year = new Date().getFullYear();
+  const year = getRationYear();
   return (
     <ul
       aria-busy={busy}

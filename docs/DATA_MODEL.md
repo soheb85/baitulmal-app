@@ -22,7 +22,7 @@ MongoDB database `baitulmal`. Schemas are in `src/models/`.
 - The family counts and income totals are calculated in `RegisterForm`, not by the server.
 - **Pre-save hook**: when `endDate` is missing, sets it to 3 years minus 45 days after the start. It does not run for `findByIdAndUpdate` or `updateMany`.
 
-`distributedYears` covers the current cycle only. `distributionHistory` is the lifetime record.
+The years in `distributedYears` and `distributionHistory` are [Ramzan numbers](modules/distribution.md#ramzan-number), not always the calendar year. `distributedYears` covers the current cycle only. `distributionHistory` is the lifetime record.
 
 ## Counter (`counters`, defined in `Beneficiary.ts`)
 

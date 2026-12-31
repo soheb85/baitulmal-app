@@ -12,7 +12,7 @@ Actions: `distributionActions.ts`. Models: `Beneficiary`, `Counter`, `Inventory`
 Search by mobile or Aadhaar, scan the QR card, or open with `?search=`. `checkInBeneficiary` refuses when:
 
 1. the family is blacklisted;
-2. `distributedYears` already has this year;
+2. `distributedYears` already has this Ramzan ([number](#ramzan-number));
 3. the cycle is completed: its end date has passed, or 3 rations are taken (4 with the extra year). The page offers renewal;
 4. they already hold a `CHECKED_IN` token from today. An unserved token from an earlier day is replaced (`lib/queue.ts`).
 
@@ -26,11 +26,19 @@ Otherwise it increments the day's counter and saves `todayStatus` with the token
 
 **What counts towards the limit**: every year in `distributedYears`, including years imported from the old Excel records (owner's decision, 2026-12-29). Re-verification empties the list and starts a new count.
 
+### Ramzan number
+
+One ration per Ramzan (owner's rule, 2026-12-31). `getRationYear` in `lib/cycle.ts` gives the number stored in `distributedYears` and `distributionHistory.year`. Never use `getFullYear()` for this.
+
+- It is the calendar year, but moves to the next number when Sha'ban (the month before Ramzan) starts before 1 January: 29 December 2027, 17 December 2028, 7 December 2029, 27 November 2030, and earlier each year.
+- 2030 has two Ramzans. The one from 26 December 2030 to 23 January 2031 is number 2031.
+- Dates come from the calculated Umm al-Qura calendar, so local moon sighting can differ by a day. That only moves the start of Sha'ban, not a day inside Ramzan.
+
 **Layout**: on a computer, search and result are on the left and the record on the right. On a phone the result (blocked, collected, token number, or renewal) is at the top, under the name. `getCheckInState` in the page picks it. The note and "Verify & Generate Token" stay at the bottom of the screen while the details scroll.
 
 ## Station 2: live queue
 
-`getLiveQueue` returns today's `CHECKED_IN` families in token order and refreshes every 10 seconds, 24 per page. Search by exact token number, name, or 4 or more digits of the mobile. The oldest token is shown large on top as "Next token" (`components/distribution/QueueCard.tsx`). "Mark Given", after a confirm box, calls `markDistributed`: adds to `distributionHistory` and `distributedYears`, sets the status to `COLLECTED`, and reduces stock by 1 (never below 0). It is one database step, and is refused if the family is not in the queue or already has this year.
+`getLiveQueue` returns today's `CHECKED_IN` families in token order and refreshes every 10 seconds, 24 per page. Search by exact token number, name, or 4 or more digits of the mobile. The oldest token is shown large on top as "Next token" (`components/distribution/QueueCard.tsx`). "Mark Given", after a confirm box, calls `markDistributed`: adds to `distributionHistory` and `distributedYears`, sets the status to `COLLECTED`, and reduces stock by 1 (never below 0). It is one database step, and is refused if the family is not in the queue or already has this Ramzan.
 
 ## Fixing queue problems
 
@@ -39,8 +47,8 @@ Use Reset Daily Queue and Counter Sequence Fixer in [advanced tools](advanced-to
 ## Notes
 
 - `queueDate` is the **UTC** date, so in India the queue day changes at 5:30 AM. This keeps tokens valid past midnight.
-- The distribution year is the calendar year read when the server module loads, not `WebConfig.activeDistributionYear`.
-- Renewing clears `distributedYears`, so a family that already collected this year could check in again after a renewal in the same year.
+- `WebConfig.activeDistributionYear` is not used.
+- Renewing clears `distributedYears`, so a family renewed after collecting could check in again in the same Ramzan. The check-in page does not offer renewal while the ration counts as collected; the server action does not check it.
 
 ## Related issues
 

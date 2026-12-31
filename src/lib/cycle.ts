@@ -10,6 +10,21 @@ type CycleHolder = {
   } | null;
 };
 
+const hijriCalendar = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { year: "numeric", month: "numeric", timeZone: "UTC" });
+const SHABAN = 8; // The month before Ramzan
+const HIJRI_OFFSET = 579; // Ramzan 1447 was in 2026
+
+// The number of the Ramzan a ration given on this date counts for, as stored in distributedYears.
+// It is the calendar year, but moves on early when Sha'ban starts before 1 January. From December
+// 2030 Ramzan runs across New Year, and the calendar year alone would split it in two.
+// Ramzan of 26 Dec 2030 to 23 Jan 2031 is 2031. UTC, so it changes together with the queue day.
+export function getRationYear(date = new Date()) {
+  const parts = hijriCalendar.formatToParts(date);
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  const ramzan = read("year") + HIJRI_OFFSET - (read("month") >= SHABAN ? 0 : 1);
+  return Math.max(date.getUTCFullYear(), ramzan);
+}
+
 // Ramzan moves about 11 days earlier each year. Taking off 15 days per year (45 for a
 // full cycle) ends the cycle just before the Ramzan that follows the last allowed one.
 function addRamzanYears(date: string | Date, years: number) {

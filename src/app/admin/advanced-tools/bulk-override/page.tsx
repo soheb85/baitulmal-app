@@ -17,6 +17,7 @@ import { SelectField, SwitchField } from "@/components/ui/Field";
 import { askConfirm, showMessage } from "@/components/ui/Feedback";
 import IconButton from "@/components/ui/IconButton";
 import { OVERRIDE_GROUPS, type OverrideField } from "@/constants/overrideFields";
+import { getRationYear } from "@/lib/cycle";
 import { toOptions } from "@/lib/format";
 
 const MAX_RESULTS = 5000; // The limit in fetchTargets
@@ -43,7 +44,8 @@ const FILTERS = [
 const OPERATORS = [{ value: "equals", label: "Equal to" }, { value: "not_equals", label: "Not equal to" }];
 const NEW_RULE: Rule = { field: "area", operator: "equals", value: "", customField: "" };
 
-const years = Array.from({ length: new Date().getFullYear() - FIRST_YEAR + 1 }, (_, i) => String(new Date().getFullYear() - i));
+const rationYear = getRationYear();
+const years = Array.from({ length: rationYear - FIRST_YEAR + 1 }, (_, i) => String(rationYear - i));
 const FIELD_GROUPS: { title: string; fields: OverrideField[] }[] = [
   ...OVERRIDE_GROUPS,
   { title: "Ration history", fields: [{ key: ADD_YEAR, label: "Add a past ration year", type: "select", options: years }] },

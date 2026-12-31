@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
-import { canUseExtraYear, getCycleEnd, getExtraYearEnd, needsReverification } from "@/lib/cycle";
+import { canUseExtraYear, getCycleEnd, getExtraYearEnd, getRationYear, needsReverification } from "@/lib/cycle";
 import { getQueueDate, hasLiveToken } from "@/lib/queue";
 import { hasRole, NOT_ALLOWED, readSession } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
@@ -16,7 +16,7 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
   if (!(await hasRole("USER"))) return { success: false, message: NOT_ALLOWED };
   await connectDB();
   const now = new Date();
-  const currentYear = now.getFullYear();
+  const rationYear = getRationYear(now);
   
   const queueDateString = getQueueDate();
 
@@ -35,11 +35,11 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
       };
     }
 
-    // 2. Annual Check (Has this person already taken ration this Ramadan/Year?)
-    if (person.distributedYears?.includes(currentYear)) {
+    // 2. One ration per Ramzan
+    if (person.distributedYears?.includes(rationYear)) {
       return {
         success: false,
-        message: `Ration already provided for the year ${currentYear}.`,
+        message: `Ration already provided for Ramzan ${rationYear}.`,
       };
     }
 
@@ -77,7 +77,7 @@ export async function checkInBeneficiary(id: string, tempNote?: string) {
     person.todayStatus = {
       date: now,
       queueDate: queueDateString,
-      year: currentYear,
+      year: rationYear,
       status: "CHECKED_IN",
       tokenNumber: newTokenNumber,
       tempNote: tempNote,
@@ -111,7 +111,7 @@ export async function markDistributed(id: string) {
   await connectDB();
 
   try {
-    const currentYear = new Date().getFullYear();
+    const rationYear = getRationYear();
     const beneficiary = await Beneficiary.findById(id);
     if (!beneficiary) return { success: false, message: "Not found" };
 
@@ -123,12 +123,12 @@ export async function markDistributed(id: string) {
         _id: id,
         "todayStatus.status": "CHECKED_IN",
         "todayStatus.tokenNumber": tokenNumber,
-        distributedYears: { $ne: currentYear },
+        distributedYears: { $ne: rationYear },
       },
       {
         $push: {
-          distributionHistory: { date: new Date(), year: currentYear, status: "COLLECTED", tokenNumber },
-          distributedYears: currentYear,
+          distributionHistory: { date: new Date(), year: rationYear, status: "COLLECTED", tokenNumber },
+          distributedYears: rationYear,
         },
         $set: { "todayStatus.status": "COLLECTED" }, // Removes them from Live Queue
       }
@@ -143,7 +143,7 @@ export async function markDistributed(id: string) {
         await logAction(
           "DISTRIBUTION",
           beneficiary.fullName,
-          `Ration kit handed over for year ${currentYear}`
+          `Ration kit handed over for Ramzan ${rationYear}`
         );
     } catch (e) {
         console.error("Logger Failed for DISTRIBUTION:", e);

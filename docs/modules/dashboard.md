@@ -16,7 +16,7 @@ Screen: `/` in `src/app/page.tsx`, charts in `components/home/`. Actions: `getHo
 | Re-verification due | everyone | the family list with that filter |
 
 4. **Figures**: families, new today, rations given in all years, blocked.
-5. **Charts**: rations given per year (last 6 years, from `distributionHistory`), and ACTIVE families by `distributedYears` length (0, 1, 2, 3 or more).
+5. **Charts**: rations given per Ramzan (last 6, from `distributionHistory`), and ACTIVE families by `distributedYears` length (0, 1, 2, 3 or more).
 6. Register and family list. Every other screen is in the menu and in the [quick search](shared-ui.md#quick-search).
 
 Visitors who are not logged in see the name of the masjid, the announcement and a Login button. `getHomeData` returns `null` for them.

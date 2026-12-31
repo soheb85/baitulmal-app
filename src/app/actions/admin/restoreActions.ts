@@ -5,7 +5,17 @@ import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
 import mongoose from "mongoose";
-import { PAST_CYCLES_COLUMN, YEARS_COLUMN } from "@/constants/backup";
+import {
+  APPROVED_AT_COLUMN,
+  APPROVED_BY_COLUMN,
+  CREATED_COLUMN,
+  MEMBERS_COLUMN,
+  PAST_CYCLES_COLUMN,
+  PROBLEMS_COLUMN,
+  REGISTERED_BY_COLUMN,
+  YEARS_COLUMN,
+} from "@/constants/backup";
+import { getRationYear } from "@/lib/cycle";
 import { logAction } from "@/lib/logger";
 import { revalidatePath } from "next/cache";
 
@@ -15,6 +25,13 @@ function parseYears(cell: unknown): number[] {
   const years = String(cell).split(",").map(Number);
   if (!years.every((y) => Number.isInteger(y) && y >= 2000)) throw new Error(`Cannot read "${YEARS_COLUMN}"`);
   return years;
+}
+
+function parseDate(row: any, column: string) {
+  if (!row[column]) return null;
+  const date = new Date(String(row[column]));
+  if (isNaN(date.getTime())) throw new Error(`Cannot read "${column}"`);
+  return date;
 }
 
 export async function restoreDatabaseFromExcel(rows: any[]) {
@@ -38,10 +55,13 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
       try {
         if (!row["Aadhaar Number"] || !row["Mobile Number"]) continue;
 
-        // 1. REVERSE PARSE FAMILY MEMBERS
-        const familyMembers = [];
+        // Files made before 2026-12-31 lack some details
+        const isComplete = row[MEMBERS_COLUMN] !== undefined;
+
+        // 1. REVERSE PARSE FAMILY MEMBERS (older files only)
+        const familyMembers: any[] = [];
         const familyStr = row["Detailed Family Members"];
-        if (familyStr && familyStr !== "No Family Members") {
+        if (!isComplete && familyStr && familyStr !== "No Family Members") {
           const lines = familyStr.split('\n');
           for (const line of lines) {
             const parts = line.split('|').map((p: string) => p.trim());
@@ -89,7 +109,7 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
             const dateStr = parts[3].replace("Date: ", "");
 
             historyLogs.push({
-              year: parseInt(yearStr) || new Date().getFullYear(),
+              year: parseInt(yearStr) || getRationYear(),
               status: "COLLECTED",
               tokenNumber: tokenStr !== "N/A" ? parseInt(tokenStr) : undefined,
               date: dateStr !== "N/A" ? new Date(dateStr) : new Date()
@@ -98,6 +118,7 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
         }
 
         const distributedYears = parseYears(row[YEARS_COLUMN]);
+        const createdAt = parseDate(row, CREATED_COLUMN);
         const pastCycles: any[] = JSON.parse(row[PAST_CYCLES_COLUMN]);
 
         // 3. MAP THE REST OF THE FIELDS
@@ -125,11 +146,10 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
           daughters: Number(row["Daughters"]) || 0,
           otherDependents: Number(row["Other Dependents"]) || 0,
 
-          familyMembersDetail: familyMembers,
           distributionHistory: historyLogs,
           distributedYears,
           pastCycles,
-          problems: row["Noted Problems"] !== "None" ? row["Noted Problems"].split(", ") : [],
+          problems: row[PROBLEMS_COLUMN] !== "None" ? row[PROBLEMS_COLUMN].split(isComplete ? "\n" : ", ") : [],
 
           status: row["Account Status"] || "ACTIVE",
           isException: row["Is Exception Case?"] === "YES",
@@ -147,6 +167,13 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
           },
 
           registerDateManual: row["Manual Registration Date"] ? new Date(row["Manual Registration Date"]) : undefined,
+          // Without the date the family keeps the one it has, or gets today's
+          ...(createdAt && { createdAt }),
+          ...(isComplete && {
+            approvedBy: row[APPROVED_BY_COLUMN] || "",
+            approvedAt: parseDate(row, APPROVED_AT_COLUMN),
+            createdBy: row[REGISTERED_BY_COLUMN] || "",
+          }),
         };
 
         // 4. UPSERT (Update if System ID exists, otherwise Create)
@@ -158,13 +185,22 @@ export async function restoreDatabaseFromExcel(rows: any[]) {
             : { aadharNumber: String(row["Aadhaar Number"]) };
 
         // A ration given after the backup was made must not be erased
-        const existing: any = await Beneficiary.findOne(filter).select("distributedYears").lean();
+        const existing: any = await Beneficiary.findOne(filter).select("distributedYears familyMembersDetail").lean();
         const backupYears = [...distributedYears, ...pastCycles.flatMap((p) => p.distributedYears)];
         if (existing?.distributedYears?.some((year: number) => !backupYears.includes(year))) {
           throw new Error("Not restored: this family has taken a ration that is not in the backup.");
         }
 
-        await Beneficiary.findOneAndUpdate(filter, updateData, { upsert: true, setDefaultsOnInsert: true });
+        // An older file has no school, occupation or "lives with family": keep what the app has
+        const familyMembersDetail = isComplete
+          ? JSON.parse(row[MEMBERS_COLUMN])
+          : familyMembers.map((member) => ({
+              ...existing?.familyMembersDetail?.find((m: any) => m.name === member.name && m.relation === member.relation),
+              ...member,
+            }));
+
+        // Mongoose ignores createdAt without overwriteImmutable, and for an existing family also with upsert
+        await Beneficiary.findOneAndUpdate(filter, { ...updateData, familyMembersDetail }, { upsert: !existing, setDefaultsOnInsert: true, overwriteImmutable: true });
 
         successCount++;
       } catch (err: any) {

@@ -9,7 +9,7 @@ import { getAppStatus } from "@/app/actions/settingsActions";
 import { searchBeneficiary } from "@/app/actions/searchBeneficiary";
 import { checkInBeneficiary, renewVerificationCycle } from "@/app/actions/distributionActions";
 import { useBackNavigation } from "@/hooks/useBackNavigation";
-import { needsReverification } from "@/lib/cycle";
+import { getRationYear, needsReverification } from "@/lib/cycle";
 import ExtraYearButton from "@/components/ExtraYearButton";
 import FamilySearch from "@/components/beneficiary/FamilySearch";
 import {
@@ -38,7 +38,7 @@ type CheckInState = "BLACKLISTED" | "COLLECTED" | "QUEUED" | "EXPIRED" | "READY"
 // The first match wins, so the order matters
 function getCheckInState(family: any): CheckInState {
   if (family.status === "BLACKLISTED") return "BLACKLISTED";
-  if (family.distributedYears?.includes(new Date().getFullYear())) return "COLLECTED";
+  if (family.distributedYears?.includes(getRationYear())) return "COLLECTED";
   if (family.todayStatus?.status === "CHECKED_IN") return "QUEUED";
   if (needsReverification(family)) return "EXPIRED";
   return "READY";
@@ -158,7 +158,7 @@ function CheckInContent() {
                 </Notice>
               )}
               {checkInState === "COLLECTED" && (
-                <Notice tone="success" icon={CheckCircle2} title={`Ration Collected for ${new Date().getFullYear()}`} />
+                <Notice tone="success" icon={CheckCircle2} title={`Ration Collected for Ramzan ${getRationYear()}`} />
               )}
               {checkInState === "QUEUED" && (
                 <div className="hero ticket-in relative rounded-3xl text-center">

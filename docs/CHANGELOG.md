@@ -10,6 +10,15 @@ Newest first. Add an entry for every change:
 
 ---
 
+## 2026-12-31: One ration per Ramzan instead of per calendar year, restore keeps the registration date
+Asked for by the owner. The rule itself is unchanged: 3 Ramzans, 1 more if a super admin allows it, then re-verification for 3 more.
+- **Ramzan number**: `getRationYear` in `lib/cycle.ts` gives every Ramzan its own number and replaces the calendar year in check-in, "Mark Given", family list, profile, home chart and bulk change (B33). Existing records stay valid. See [distribution](modules/distribution.md#ramzan-number).
+- **Texts**: "Ration Collected for Ramzan 2027" instead of "for 2027". The master list report shows the stored Ramzan number instead of the year of the date.
+- **Restore** brings back the registration date from "System Created At" (B30). Restoring an existing family also corrects a date that the old bug had changed. A file without the column still works.
+- **Complete Excel backup** (B32): new columns "Member Data (for Restore)", "Approved By", "Approved At" and "Registered By", and problems one per line. Older files still work, and no longer empty the member details of families that are in the app.
+- **Tested**: the rule for every day from 2020 to 2040 and 353 registration dates, and on a separate copy with made-up families and the clock set to December 2030, January 2031 and December 2031. The 375 existing browser checks and 21 new ones, then for B32 the tool and restore checks again and 8 new ones that compare every field.
+- Status: committed on redesign-and-security-fixes. No new packages, no change to stored data.
+
 ## 2026-12-30: New look for the whole app, quick search, new home page
 Asked for by the owner ("more advanced and modern UI"). Rules for giving rations, approvals and rights are unchanged.
 - **Colours and depth**: own green and gray in `globals.css`, a gold accent, soft shadows, a green-black dark mode. All screens get it through the shared parts. See [shared UI](modules/shared-ui.md#style).

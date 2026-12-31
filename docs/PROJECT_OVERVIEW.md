@@ -6,7 +6,7 @@ A mobile-first web app for the Baitulmal of **Anwarul Quran / Bilali Masjid Trus
 
 1. **Beneficiaries**: registering needy families with identity, income, housing and family details.
 2. **Verification**: approving or blacklisting families, with the authority and date recorded.
-3. **Ration distribution**: token queue on distribution day, one kit per family per year.
+3. **Ration distribution**: token queue on distribution day, one kit per family per Ramzan.
 4. **Collections**: daily donation challans (Baitulmal, Madarsa, Fitra) with submit-then-approve control.
 5. **Administration**: users, stock, reports, audit log, bulk data tools, migrations and backups.
 
@@ -31,7 +31,7 @@ The server enforces these roles in every action. See the table in [ARCHITECTURE.
 | Current pincode must be `400024` or `400070`, unless "Special Case Exception" is ticked | `registerBeneficiary.ts`, `updateBeneficiary.ts` |
 | A verification covers 3 Ramzans: it ends after 3 years minus 45 days, or once 3 rations are taken in the cycle. Years imported from Excel count | `src/lib/cycle.ts` |
 | A super admin can allow one more year (a 4th ration) per verification | `allowExtraYear` in `distributionActions.ts` |
-| One ration per family per calendar year, tracked in `distributedYears` | `checkInBeneficiary` |
+| One ration per family per Ramzan, tracked in `distributedYears` by [Ramzan number](modules/distribution.md#ramzan-number) | `getRationYear` in `src/lib/cycle.ts` |
 | Blacklisted families and completed cycles cannot check in | `checkInBeneficiary` |
 | Renewing a cycle archives the old one in `pastCycles` and resets `distributedYears`; `distributionHistory` is kept | `renewVerificationCycle` |
 | Token numbers restart each day, from an atomic counter `tokens-YYYY-MM-DD` | `checkInBeneficiary` |

@@ -1,9 +1,10 @@
+import { getRationYear } from "@/lib/cycle";
 import { cn } from "@/lib/utils";
 
 // Rations given per year. Every column carries its number, so nothing depends on hovering.
 export default function YearChart({ data }: { data: { year: number; count: number }[] }) {
   const highest = Math.max(1, ...data.map((item) => item.count));
-  const thisYear = new Date().getFullYear();
+  const thisYear = getRationYear();
   return (
     <ul className="h-48 flex items-stretch gap-2">
       {data.map(({ year, count }) => (

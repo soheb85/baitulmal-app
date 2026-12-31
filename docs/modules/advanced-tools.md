@@ -40,7 +40,7 @@ Stored in `WebConfig`, read through `getSettings()` in `lib/settings.ts`, which 
 ## Details
 
 - **Excel import**: columns `Name`, `Male/Female`, `Mobile No.`, `Aadhaar No.`, `Address` (all required), `Area`, `Referred by` (or `Reffered by`), `Aid Date`, `Remarks`. `lib/importRow.ts` checks and cleans each row. The pincode is the last 6 digits of `Area`, otherwise 400024. Dates are Excel dates or DD/MM/YYYY; empty means today. Every row becomes an exception case. Rows with a registered Aadhaar or mobile number are skipped, so importing the same file twice is safe.
-- **Restore** matches on `System ID`, then Aadhaar. It refuses files without the ration columns, and families with a ration newer than the backup. The export leaves out `approvedBy`, `approvedAt`, and members' occupation, school and `livesWithFamily`. It is not a complete backup; use [migration backups](migration-and-backups.md) for that.
+- **Restore** matches on `System ID`, then Aadhaar. It refuses files without the ration columns, and families with a ration newer than the backup. The registration date comes from "System Created At". Members are read from "Member Data (for Restore)"; editing "Detailed Family Members" in Excel changes nothing. Files made before 2026-12-31 lack that column and the approval columns: the family keeps what the app has, and a deleted family comes back without those details. Not restored: today's queue token, and the time of day of the cycle dates. Column names are in `constants/backup.ts`.
 - **Cycle start date** in the override tools also sets the end date (3 years minus 45 days) and clears the extra year.
 - **Dates in filters** use DD/MM/YYYY.
 - **Super operations** converts typed values to the type the model gives the field (`castValue`).

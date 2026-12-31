@@ -95,7 +95,7 @@ export async function getReportData(filters: ReportFilters) {
           const history = b.distributionHistory || [];
           const count = history.length;
           
-          const uniqueYears = Array.from(new Set(history.map((h: any) => new Date(h.date).getFullYear()))).sort();
+          const uniqueYears = Array.from(new Set(history.map((h: any) => h.year))).sort();
           const historyString = count > 0 
             ? `${count} time${count > 1 ? 's' : ''} (${uniqueYears.join(', ')})` 
             : "Never";

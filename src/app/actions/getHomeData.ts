@@ -1,7 +1,7 @@
 "use server";
 
 import { readSession } from "@/lib/auth";
-import { reverificationDueFilter } from "@/lib/cycle";
+import { getRationYear, reverificationDueFilter } from "@/lib/cycle";
 import { connectDB } from "@/lib/mongoose";
 import { todayFilter } from "@/lib/queue";
 import Beneficiary from "@/models/Beneficiary";
@@ -19,7 +19,7 @@ export async function getHomeData() {
 
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
-  const thisYear = new Date().getFullYear();
+  const thisYear = getRationYear();
 
   const [total, blocked, newToday, givenToday, waiting, due, byYear, byRations, inventory, pendingUsers, pendingChallans] = await Promise.all([
     Beneficiary.countDocuments(),

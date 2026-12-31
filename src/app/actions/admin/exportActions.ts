@@ -4,7 +4,16 @@
 import { hasRole, NOT_ALLOWED } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Beneficiary from "@/models/Beneficiary";
-import { PAST_CYCLES_COLUMN, YEARS_COLUMN } from "@/constants/backup";
+import {
+  APPROVED_AT_COLUMN,
+  APPROVED_BY_COLUMN,
+  CREATED_COLUMN,
+  MEMBERS_COLUMN,
+  PAST_CYCLES_COLUMN,
+  PROBLEMS_COLUMN,
+  REGISTERED_BY_COLUMN,
+  YEARS_COLUMN,
+} from "@/constants/backup";
 import { logAction } from "@/lib/logger";
 
 // Get total count just for the UI display
@@ -44,7 +53,8 @@ export async function fetchAllDataForExport() {
         : "No History";
 
       // 3. Format Problems Array
-      const problemsDetails = r.problems?.length > 0 ? r.problems.join(", ") : "None";
+      // One per line, because a typed problem can contain a comma
+      const problemsDetails = r.problems?.length > 0 ? r.problems.join("\n") : "None";
 
       // 4. Map EVERYTHING to the final Excel Row
       return {
@@ -78,7 +88,8 @@ export async function fetchAllDataForExport() {
         // --- THE DEEP ARRAY DATA ---
         "Detailed Family Members": familyDetails,
         "Distribution History Logs": historyDetails,
-        "Noted Problems": problemsDetails,
+        [PROBLEMS_COLUMN]: problemsDetails,
+        [MEMBERS_COLUMN]: JSON.stringify(r.familyMembersDetail || []), // Never empty: restore recognises a complete file by it
 
         // Admin & Status
         "Account Status": r.status || "ACTIVE",
@@ -87,6 +98,9 @@ export async function fetchAllDataForExport() {
         "Rejection By": r.rejectionBy || "",
         "Admin Comments": r.comments || "",
         "Referred By": r.referencedBy || "",
+        [APPROVED_BY_COLUMN]: r.approvedBy || "",
+        [APPROVED_AT_COLUMN]: r.approvedAt ? new Date(r.approvedAt).toISOString() : "",
+        [REGISTERED_BY_COLUMN]: r.createdBy || "",
 
         // Verification Logic
         "Cycle Start Date": r.verificationCycle?.startDate ? new Date(r.verificationCycle.startDate).toISOString().split('T')[0] : "",
@@ -112,7 +126,7 @@ export async function fetchAllDataForExport() {
 
         // Timestamps
         "Manual Registration Date": r.registerDateManual ? new Date(r.registerDateManual).toISOString().split('T')[0] : "",
-        "System Created At": r.createdAt ? new Date(r.createdAt).toISOString() : "",
+        [CREATED_COLUMN]: r.createdAt ? new Date(r.createdAt).toISOString() : "",
         "System Updated At": r.updatedAt ? new Date(r.updatedAt).toISOString() : "",
       };
     });

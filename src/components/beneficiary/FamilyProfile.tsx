@@ -22,7 +22,7 @@ import Avatar from "@/components/ui/Avatar";
 import Badge from "@/components/ui/Badge";
 import Notice from "@/components/ui/Notice";
 import Segmented from "@/components/ui/Segmented";
-import { getRationLimit } from "@/lib/cycle";
+import { getRationLimit, getRationYear } from "@/lib/cycle";
 import { hasLiveToken } from "@/lib/queue";
 
 type Tab = "OVERVIEW" | "MEMBERS" | "RATION";
@@ -32,8 +32,8 @@ function QueueNotice({ family }: { family: any }) {
   // searchBeneficiary already drops old tokens and leaves out the date; a full record still has it
   const isWaiting = today?.status === "CHECKED_IN" && (!today.queueDate || hasLiveToken(today));
   if (isWaiting) return <Notice tone="info" icon={Clock} title={`In the queue now: Token #${today.tokenNumber}`} />;
-  if (family.distributedYears?.includes(new Date().getFullYear())) {
-    return <Notice tone="success" icon={CheckCircle2} title={`Ration collected for ${new Date().getFullYear()}`} />;
+  if (family.distributedYears?.includes(getRationYear())) {
+    return <Notice tone="success" icon={CheckCircle2} title={`Ration collected for Ramzan ${getRationYear()}`} />;
   }
   return null;
 }
